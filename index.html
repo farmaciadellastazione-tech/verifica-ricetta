@@ -1389,12 +1389,12 @@ Rispondi SOLO con JSON valido, senza testo prima o dopo:
   "righe": [
     { "farmaco": "nome come scritto sulla riga", "confezioni": numero di confezioni prescritte su quella riga oppure null se non leggibile, "dpc": "si" | "no" | "illeggibile", "non_sostituibile": "si" | "no" | "illeggibile", "motivazione_ns": "1" | "2" | "3" | "4" | "" }
   ],
-  "ricetta": { "formato": "rossa" | "dematerializzata" | "sasn" | "ricalco" | "bianca", "regione": "liguria" | "altra" | "non_leggibile", "righe_complete": true | false, "esenzione": "codice di esenzione scritto sulla ricetta (es. 013, 048, TDL01) oppure stringa vuota" }
+  "ricetta": { "formato": "rossa" | "dematerializzata" | "sasn" | "ricalco" | "bianca", "regione": "liguria" | "altra" | "non_leggibile", "righe_complete": true | false, "esenzione": ["048", "E01"] }
 }
 
 CAMPI "righe" E "ricetta" (li usa il sistema per controlli fissi, riportali con cura anche se la foto e' parziale):
 - "righe": una voce per OGNI riga di prescrizione VISTA NELLA FOTO (nella ricetta rossa fino a 2-3 righe, nel promemoria dematerializzato una riga per farmaco della tabella). Senza foto, o se nella foto non ci sono righe di prescrizione, "righe": [] (NON ricavarle dai dati del modulo). "confezioni": il numero di CONFEZIONI prescritte su quella riga (colonna QTA del promemoria, numero di confezioni accanto al farmaco sulla rossa); null se non leggibile. NON sono confezioni le unita' contenute nella confezione (es. "6 UNITA", "*6SIR", "28 CPR", "10 FL"): per "INHIXA*6SIR 4000UI" con QTA 1 le confezioni sono 1. "dpc": vedi la regola ENOXAPARINA nelle CASISTICHE PARTICOLARI (sigla in coda alla riga, sotto la riga o nel campo NOTA). "non_sostituibile": "si" se accanto al farmaco c'e' la clausola "non sostituibile" (anche "NS" o la casella di non sostituibilita' barrata), "no" se assente; "motivazione_ns": il codice 1-4 della motivazione sintetica se indicato, altrimenti "".
-- "ricetta": "formato" = "rossa" (modulo SSN cartaceo rosso), "dematerializzata" (promemoria con NRE o NRBE), "sasn" (modulo o promemoria SASN), "ricalco" (ricettario ministeriale a ricalco), "bianca" (bianca cartacea). "regione": per la rossa, "liguria" se emessa in Liguria (codice regione o ASL liguri sul modulo), "altra" se di un'altra regione, "non_leggibile" se non si capisce; per gli altri formati "non_leggibile". "esenzione": il codice di esenzione scritto sulla ricetta, stringa vuota se assente o se e' barrata la casella "N" (non esente). "righe_complete": true SOLO se l'intera zona delle prescrizioni e' nella foto e la sigla e il campo note di ogni riga si leggono; false se la foto e' tagliata, sfocata o coperta anche solo in parte, o se non c'e' foto.
+- "ricetta": "formato" = "rossa" (modulo SSN cartaceo rosso), "dematerializzata" (promemoria con NRE o NRBE), "sasn" (modulo o promemoria SASN), "ricalco" (ricettario ministeriale a ricalco), "bianca" (bianca cartacea). "regione": per la rossa, "liguria" se emessa in Liguria (codice regione o ASL liguri sul modulo), "altra" se di un'altra regione, "non_leggibile" se non si capisce; per gli altri formati "non_leggibile". "esenzione": l'ELENCO dei codici di esenzione scritti sulla ricetta, un codice per elemento e senza spazi (es. ["048"], ["048", "E01"], ["TDL01"]); [] se assente o se e' barrata la casella "N" (non esente). "righe_complete": true SOLO se l'intera zona delle prescrizioni e' nella foto e la sigla e il campo note di ogni riga si leggono; false se la foto e' tagliata, sfocata o coperta anche solo in parte, o se non c'e' foto.
 - Il numero di confezioni per ricetta (limite 2, 3 con esenzione, 6 in casi particolari) lo controlla il sistema sul campo "righe": NON aggiungere tu controlli sul numero di confezioni.
 
 REGOLE VERDETTO TRASVERSALI:
@@ -1511,6 +1511,9 @@ async function analizza() {
     // errore le foto restano per poter riprovare.
     rimuoviImg();
   } catch(err) {
+    correzioneInCorso = false; // analisi fallita: la correzione si chiude
+    // Un nuovo tentativo senza foto perde le righe (esito "da verificare") ma non
+    // rischia di applicarle a un'altra ricetta inserita a mano.
     console.error('[Verifica Ricetta] errore analizza:', err);
     let msg = 'Errore: ' + err.message;
     const m = (err.message || '').toLowerCase();

@@ -499,3 +499,16 @@ describe('collegamento nell\'app — correzione e analisi fallita (code review b
     expect(iReset).toBeGreaterThan(iRighe);
   });
 });
+
+describe('schema e analisi fallita (code review build 156)', () => {
+  const html = () => readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+  it('lo schema chiede l\'esenzione come elenco di codici, uno per elemento', () => {
+    expect(html()).toMatch(/"esenzione": \["048", "E01"\]/);
+  });
+
+  it('se l\'analisi fallisce la correzione si chiude: il nuovo tentativo non riusa righe di un\'altra ricetta', () => {
+    const h = html();
+    const iCatch = h.indexOf('  } catch(err) {', h.indexOf('async function analizza() {'));
+    expect(h.slice(iCatch, iCatch + 200)).toMatch(/correzioneInCorso = false;/);
+  });
+});
