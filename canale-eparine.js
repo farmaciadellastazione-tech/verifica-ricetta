@@ -122,11 +122,15 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc, formato, regione } =
     if (f === 'sasn') {
       mista = false;
       canale = 'CONVENZIONATA';
-      motivo = 'Ricetta SASN (personale navigante): i farmaci DPC si erogano in regime convenzionato, non in DPC (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).';
+      motivo = (giorno === null ? 'Data di redazione non leggibile: controllala. ' : '')
+        + 'Ricetta SASN (personale navigante): i farmaci DPC si erogano in regime convenzionato, non in DPC (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).';
     } else if (f === 'rossa' && String(regione || '').toLowerCase().trim() === 'altra') {
+      const conSigleMiste = sigla === 'mista';
       mista = false;
       canale = 'DA_VERIFICARE';
-      motivo = 'Ricetta rossa cartacea di un\'altra regione: non dispensabile in DPC, solo la dematerializzata fuori regione lo è (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).';
+      motivo = conSigleMiste
+        ? 'Ricetta rossa cartacea di un\'altra regione con righe con la sigla "DPC" e righe senza: le righe con la sigla DPC non sono dispensabili in DPC (solo la dematerializzata fuori regione lo è); le righe senza sigla vanno valutate per il canale convenzionato (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).'
+        : 'Ricetta rossa cartacea di un\'altra regione: non dispensabile in DPC, solo la dematerializzata fuori regione lo è (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).';
     }
   }
   return { canale, motivo, sostituzione, mista };

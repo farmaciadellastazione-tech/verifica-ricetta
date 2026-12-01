@@ -514,6 +514,7 @@ const MAX_IMAGES = 4;
 let fofiHits = [];      // prime 5 corrispondenze FOFI (vedi cercaVoci)
 let fofiTotale = 0;     // numero vero di corrispondenze, anche oltre le 5
 let righeDaFoto = null; // righe e dati della ricetta letti dall'ultima foto (per "Correggi e riverifica")
+let correzioneInCorso = false; // true tra "Correggi e riverifica" e la nuova analisi
 let fofiDatiFoto = [];  // medico + farmaci letti da Gemini sulla foto: entrano nel confronto FOFI
 
 // Singolare se n è 1, altrimenti plurale ("1 segnalazione", "2 segnalazioni").
@@ -1421,6 +1422,10 @@ async function analizza() {
   const prompt = buildPrompt();
   const parts = [{ text: prompt.fisso }];
   images.forEach(img => parts.push({ inline_data: { mime_type: img.mime, data: img.base64 } }));
+  // Le righe della foto precedente valgono solo per "Correggi e riverifica": una
+  // ricetta nuova inserita a mano non deve ereditare sigle e confezioni di un'altra.
+  if (!correzioneInCorso) righeDaFoto = null;
+  correzioneInCorso = false;
   parts.push({ text: prompt.variabile });
   ultimiTempi = '';
   const t0 = performance.now();
@@ -1702,6 +1707,7 @@ function visibilitaCondizionale(id) {
 // Se l'ultimo risultato ha controlli non conformi, nasconde i campi conformi e
 // mostra solo quelli da correggere (+ pulsante per espandere il form completo).
 function correggiERiverifica() {
+  correzioneInCorso = true; // la prossima analisi senza foto riusa le righe della foto precedente
   document.getElementById('results-section').style.display = 'none';
   document.getElementById('results-section').innerHTML = '';
   document.getElementById('form-section').style.display = 'block';
@@ -1874,7 +1880,7 @@ function nuovaVerifica() {
   document.getElementById('fofi-live-medico').innerHTML='';
   document.getElementById('fofi-live-farmaco').innerHTML='';
   document.getElementById('fofi-alert').classList.remove('show');
-  fofiHits=[]; fofiTotale=0; fofiDatiFoto=[]; righeDaFoto = null;
+  fofiHits=[]; fofiTotale=0; fofiDatiFoto=[]; righeDaFoto = null; correzioneInCorso = false;
   // NON resettare statoRicetta ne' tipoSelezionato: in genere il farmacista
   // controlla piu' ricette consecutive nello stesso stato/tipo (batch).
   rimuoviImg({stopPropagation:()=>{}});

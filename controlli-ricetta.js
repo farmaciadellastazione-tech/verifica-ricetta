@@ -69,12 +69,18 @@ function siglaDpcDaRighe(righe, { complete = true } = {}) {
 // gli oppiacei della terapia del dolore, altrimenti il codice (patologia/rara).
 // Accetta solo valori con l'aspetto di un codice (lettere e cifre, 2-8 caratteri,
 // almeno una cifra): "nessuna esenzione", "NON_ESENTE", "N.", "null" non lo sono.
-function _esenzione(v) {
-  const t = String(v == null ? '' : v).toUpperCase().replace(/["'\s._\-]/g, '');
+// Piu' codici ("048/E01", "013, 048"): vale TDL01 se c'e', altrimenti il primo
+// codice di patologia; quelli per reddito (E0x) non contano.
+function _codiceEsenzione(parte) {
+  const t = parte.replace(/["'\s._\-]/g, '');
   if (/^(NON|NESSUN|NULL|NONE)/.test(t) || t.includes('ESENT')) return '';
   if (!/^[A-Z0-9]{2,8}$/.test(t) || !/\d/.test(t)) return '';
   if (/^E\d{2}$/.test(t)) return ''; // reddito, non patologia
   return t;
+}
+function _esenzione(v) {
+  const codici = String(v == null ? '' : v).toUpperCase().split(/[\/,+;|]+/).map(_codiceEsenzione).filter(Boolean);
+  return codici.includes('TDL01') ? 'TDL01' : (codici[0] || '');
 }
 
 const FONTE_CONFEZIONI ='circ. FF.Lig 0079/2026, Nota Regione Liguria 0403432/2026';

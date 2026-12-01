@@ -445,3 +445,30 @@ describe('collegamento nell\'app — righe dalla sola foto (code review build 15
     expect(html).toMatch(/righeDaFoto = null;/); // azzerate con "Nuova verifica"
   });
 });
+
+// code review build 154.
+describe('canaleEnoxaparina — messaggi con formato e sigle miste', () => {
+  const base = { tipo: 'ssn', farmaci: ['Inhixa 4000 UI'], data: '20/11/2026', siglaDpc: 'mista' };
+
+  it('rossa di altra regione con sigle miste: il messaggio parla delle righe con sigla DPC, non dell\'enoxaparina', () => {
+    const r = canaleEnoxaparina({ ...base, formato: 'rossa', regione: 'altra' });
+    expect(r.motivo).toMatch(/righe con (la )?sigla "?DPC"?/i);
+    expect(r.motivo).not.toMatch(/^Ricetta rossa cartacea di un'altra regione: non dispensabile in DPC/);
+  });
+
+  it('SASN con data illeggibile: resta il promemoria di controllare la data', () => {
+    expect(canaleEnoxaparina({ ...base, data: '', formato: 'sasn' }).motivo).toMatch(/data/i);
+  });
+});
+
+describe('collegamento nell\'app — righe precedenti solo per "Correggi e riverifica" (code review build 154)', () => {
+  it('correggiERiverifica segna la correzione; analizza azzera le righe precedenti fuori dalla correzione', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    const iCorr = html.indexOf('function correggiERiverifica() {');
+    expect(html.indexOf('correzioneInCorso = true;', iCorr)).toBeGreaterThan(iCorr);
+    const iAn = html.indexOf('async function analizza() {');
+    const iAzzera = html.indexOf('if (!correzioneInCorso) righeDaFoto = null;', iAn);
+    expect(iAzzera).toBeGreaterThan(iAn);
+    expect(iAzzera).toBeLessThan(html.indexOf('righeDaUsare(', iAn));
+  });
+});

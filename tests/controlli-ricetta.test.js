@@ -245,3 +245,19 @@ describe('controlliConfezioni — altre forme di "non esente"', () => {
       expect(controlliConfezioni({ righe: tre, esenzione: es })).toHaveLength(1);
   });
 });
+
+// code review build 154: piu' codici di esenzione sulla stessa ricetta.
+describe('controlliConfezioni — piu\' codici di esenzione', () => {
+  const tre = [riga('A', 'no', { confezioni: 3 })];
+  it('"048/E01", "013, 048", "048+E01" → vale il codice di patologia (limite 3)', () => {
+    for (const es of ['048/E01', '013, 048', '048+E01', 'E02; 013']) expect(controlliConfezioni({ righe: tre, esenzione: es })).toEqual([]);
+  });
+
+  it('"TDL01, 048" → vale TDL01 (limite 6)', () => {
+    expect(controlliConfezioni({ righe: [riga('Oxycontin', 'no', { confezioni: 6 })], esenzione: 'TDL01, 048' })).toEqual([]);
+  });
+
+  it('solo codici di reddito ("E01/E02") → limite 2', () => {
+    expect(controlliConfezioni({ righe: tre, esenzione: 'E01/E02' })).toHaveLength(1);
+  });
+});
