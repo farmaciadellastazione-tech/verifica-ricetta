@@ -74,13 +74,13 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
     motivo = 'Ricetta redatta fino al 15/11/2026: si eroga in DPC (entro i 30 giorni di validità), con o senza sigla.';
   } else if (siglaDpc === 'presente') {
     canale = 'DPC';
-    motivo = 'Sigla "DPC" sulla ricetta (profilassi TVP in chirurgia generale/ortopedica, A-PHT): ordine su GopenDPC.';
+    motivo = 'Sigla "DPC" sulla riga dell\'enoxaparina (profilassi TVP in chirurgia generale/ortopedica, A-PHT): ordine su GopenDPC.';
   } else if (siglaDpc === 'assente') {
     canale = 'CONVENZIONATA';
-    motivo = 'Nessuna sigla "DPC" sulla riga dell\'enoxaparina (né in coda o sotto la riga né nel campo note; un DPC accanto ad altri farmaci non conta), quindi nemmeno sulla ricetta per questo farmaco: canale convenzionato, farmaco dal grossista e ticket regionale.';
+    motivo = 'Nessuna sigla "DPC" sulla ricetta per l\'enoxaparina: né in coda o sotto la riga dell\'enoxaparina né nel suo campo note (un DPC accanto ad altri farmaci non conta). Canale convenzionato, farmaco dal grossista e ticket regionale.';
   } else {
     canale = 'DA_VERIFICARE';
-    motivo = 'Sigla "DPC" non verificabile dalla foto: cercala in coda o sotto la riga del farmaco e a destra delle prescrizioni (colonna NOTA del promemoria DEM, stampato o in PDF, o caselle della nota AIFA della ricetta rossa), oppure sulla ricetta a video. Conta solo la sigla della riga dell\'enoxaparina (un DPC accanto a un altro farmaco non vale; con più righe di enoxaparina decidi riga per riga): sigla "DPC" → DPC; nessuna sigla → convenzionata. La scritta "contiene farmaci in DPC nella regione di prescrizione" non conta (circ. FF.Lig 0107).';
+    motivo = 'Canale non determinabile dalla foto: la sigla non si legge, le righe di enoxaparina hanno sigle diverse oppure la riga dell\'enoxaparina non compare nella foto. Cerca la sigla in coda o sotto la riga del farmaco e a destra delle prescrizioni (colonna NOTA del promemoria DEM, stampato o in PDF, o caselle della nota AIFA della ricetta rossa), oppure sulla ricetta a video. Conta solo la sigla della riga dell\'enoxaparina (un DPC accanto a un altro farmaco non vale; con più righe di enoxaparina decidi riga per riga): sigla "DPC" → DPC; nessuna sigla → convenzionata. La scritta "contiene farmaci in DPC nella regione di prescrizione" non conta (circ. FF.Lig 0107).';
   }
   return { canale, motivo, sostituzione };
 }

@@ -104,6 +104,18 @@ describe('canaleEnoxaparina — decisione del canale', () => {
     }
   });
 
+  it('sigla presente (dal 16/11): anche il messaggio DPC parla della riga dell\'enoxaparina', () => {
+    const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'presente' });
+    expect(r.canale).toBe('DPC');
+    expect(r.motivo).toMatch(/riga dell'enoxaparina/i);
+  });
+
+  it('non verificabile: il messaggio copre anche righe discordanti e riga assente dalla foto', () => {
+    const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'non_visibile' });
+    expect(r.motivo).toMatch(/righe di enoxaparina/i);
+    expect(r.motivo).toMatch(/non compare nella foto/i);
+  });
+
   it('sigla assente: il messaggio parla della sigla sulla ricetta, non solo del campo note', () => {
     const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'assente' });
     expect(r.motivo).toMatch(/sulla ricetta/i);
@@ -178,6 +190,16 @@ describe('caricamento nell\'app', () => {
     const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
     expect(riga).toMatch(/piu' righe di enoxaparina[^.]*non_visibile/i);
     expect(riga).toMatch(/nessuna riga di enoxaparina[^.]*non_visibile/i);
+  });
+
+  it('il prompt mette i casi "non_visibile" (righe discordanti, nessuna riga) PRIMA di presente/assente', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    const iDiscordanti = riga.search(/piu' righe di enoxaparina/i);
+    const iPresente = riga.indexOf('-> "presente"');
+    expect(iDiscordanti).toBeGreaterThan(-1);
+    expect(iPresente).toBeGreaterThan(-1);
+    expect(iDiscordanti).toBeLessThan(iPresente);
+    expect(riga).toMatch(/prevalgono/i);
   });
 
   it('le regole SSN sulle note AIFA ammettono la sigla DPC anche in coda o sotto la riga', () => {
