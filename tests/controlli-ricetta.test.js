@@ -403,3 +403,38 @@ describe('controlliFarmaci — nessun farmaco interessato', () => {
     expect(controlliFarmaci(null, { tipo: 'ssn' })).toEqual([]);
   });
 });
+
+// code review build 159.
+describe('controlliFarmaci — farmaco dal modulo, data illeggibile, formati, errori bloccanti', () => {
+  const oggi = new Date(2026, 11, 2);
+
+  it('Paxlovid scritto solo nel modulo (nessuna riga): validita\' e informazione', () => {
+    const c = controlliFarmaci({ righe: [], ricetta: {} }, { tipo: 'ssn', data: '20/11/2026', oggi, farmaciModulo: ['PAXLOVID'] });
+    expect(c.some(x => /scadut/i.test(x.note))).toBe(true);
+    expect(c.some(x => x.stato === 'info')).toBe(true);
+  });
+
+  it('Rybelsus 14 mg solo nel modulo o tra i farmaci letti → attenzione vecchia formulazione', () => {
+    const c = controlliFarmaci({ righe: [] }, { tipo: 'ssn', oggi, farmaciModulo: ['', 'Rybelsus 14 mg'] });
+    expect(c.some(x => x.stato === 'attenzione')).toBe(true);
+  });
+
+  it('Paxlovid con data illeggibile → attenzione: verificare a mano i 5 giorni', () => {
+    const c = controlliFarmaci({ righe: [riga('Paxlovid')], ricetta: { formato: 'dematerializzata' } }, { tipo: 'ssn', data: '', oggi });
+    expect(c.some(x => x.stato === 'attenzione' && /5 giorni/.test(x.note))).toBe(true);
+  });
+
+  it('Paxlovid su bianca o ricalco → errore; su SASN → attenzione (esiste anche dematerializzata)', () => {
+    for (const formato of ['bianca', 'ricalco'])
+      expect(controlliFarmaci({ righe: [riga('Paxlovid')], ricetta: { formato } }, { tipo: 'ssn', data: '01/12/2026', oggi }).some(x => x.stato === 'errore')).toBe(true);
+    const s = controlliFarmaci({ righe: [riga('Paxlovid')], ricetta: { formato: 'sasn' } }, { tipo: 'ssn', data: '01/12/2026', oggi });
+    expect(s.some(x => x.stato === 'errore')).toBe(false);
+    expect(s.some(x => x.stato === 'attenzione' && /dematerializzata/i.test(x.note))).toBe(true);
+  });
+
+  it('gli errori Paxlovid sono bloccanti (ricetta non valida); il campo validita\' rimanda alla data', () => {
+    const c = controlliFarmaci({ righe: [riga('Paxlovid')], ricetta: { formato: 'rossa' } }, { tipo: 'ssn', data: '20/11/2026', oggi });
+    for (const e of c.filter(x => x.stato === 'errore')) expect(e.bloccante).toBe(true);
+    expect(c.find(x => /scadut/i.test(x.note)).campo).toMatch(/data/i);
+  });
+});

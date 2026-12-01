@@ -173,25 +173,37 @@ function _ggmmaaaa(d) {
   return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
 }
 
-function _controlliPaxlovid(righe, ricetta, { stato, data, oggi }) {
-  const pax = righe.filter(r => /paxlovid|nirmatrelvir/i.test(String(r.farmaco || '')));
-  if (!pax.length) return [];
+const _RE_PAXLOVID = /paxlovid|nirmatrelvir/i;
+const _RE_RYBELSUS = /rybelsus/i;
+
+// nomi: farmaci del modulo e letti da Gemini (r.farmaci), per quando non ci sono righe.
+// Gli errori sono "bloccanti": la ricetta non e' valida per Paxlovid.
+function _controlliPaxlovid(righe, ricetta, nomi, { stato, data, oggi }) {
+  const pax = righe.filter(r => _RE_PAXLOVID.test(String(r.farmaco || '')));
+  if (!pax.length && !nomi.some(n => _RE_PAXLOVID.test(n))) return [];
   const out = [];
-  if (String(ricetta.formato || '').toLowerCase().trim() === 'rossa') {
-    out.push({ campo: 'Paxlovid: formato della ricetta', stato: 'errore',
-      note: 'Paxlovid si eroga solo su ricetta dematerializzata del medico: la ricetta rossa cartacea non è valida (avviso Federfarma SP 08/08/2024).' });
+  const formato = String(ricetta.formato || '').toLowerCase().trim();
+  if (['rossa', 'bianca', 'ricalco'].includes(formato)) {
+    out.push({ campo: 'Paxlovid: formato della ricetta', stato: 'errore', bloccante: true,
+      note: 'Paxlovid si eroga solo su ricetta dematerializzata del medico: la ricetta cartacea non è valida (avviso Federfarma SP 08/08/2024).' });
+  } else if (formato === 'sasn') {
+    out.push({ campo: 'Paxlovid: formato della ricetta', stato: 'attenzione',
+      note: 'Ricetta SASN: Paxlovid si eroga solo su ricetta dematerializzata, verificare che non sia il modulo cartaceo (avviso Federfarma SP 08/08/2024).' });
   }
   const pezzi = pax.map(r => _confezioni(r.confezioni));
   if (pezzi.some(p => p !== null) && pezzi.reduce((a, p) => a + (p || 0), 0) > 1) {
-    out.push({ campo: 'Paxlovid: confezioni', stato: 'errore',
+    out.push({ campo: 'Paxlovid: confezioni', stato: 'errore', bloccante: true,
       note: 'Paxlovid: si prescrive e si eroga una confezione per ricetta (avviso Federfarma SP 08/08/2024).' });
   }
   const giorno = typeof globalThis.parseDataRicetta === 'function' ? globalThis.parseDataRicetta(data) : null;
-  if (stato !== 'gia-spedita' && giorno !== null && oggi instanceof Date && !isNaN(oggi)) {
+  if (stato !== 'gia-spedita' && giorno === null) {
+    out.push({ campo: 'Paxlovid: data di prescrizione e validità', stato: 'attenzione',
+      note: 'Data di prescrizione non leggibile: verificare a mano che la ricetta di Paxlovid sia nei 5 giorni di validità, compresa la data di prescrizione (avviso Federfarma SP 08/08/2024).' });
+  } else if (stato !== 'gia-spedita' && oggi instanceof Date && !isNaN(oggi)) {
     const scadenza = new Date(Date.UTC(Math.floor(giorno / 10000), Math.floor(giorno / 100) % 100 - 1, giorno % 100 + 4));
     const oggiUtc = Date.UTC(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
     if (oggiUtc > scadenza.getTime()) {
-      out.push({ campo: 'Paxlovid: validità', stato: 'errore',
+      out.push({ campo: 'Paxlovid: data di prescrizione e validità', stato: 'errore', bloccante: true,
         note: `Ricetta di Paxlovid scaduta il ${_ggmmaaaa(scadenza)}: vale 5 giorni compresa la data di prescrizione (avviso Federfarma SP 08/08/2024).` });
     }
   }
@@ -200,8 +212,9 @@ function _controlliPaxlovid(righe, ricetta, { stato, data, oggi }) {
   return out;
 }
 
-function _controlliRybelsus(righe) {
-  const ryb = righe.filter(r => /rybelsus/i.test(String(r.farmaco || '')));
+function _controlliRybelsus(righe, nomi) {
+  const ryb = [...righe.map(r => ({ farmaco: r.farmaco })), ...nomi.map(n => ({ farmaco: n }))]
+    .filter(r => _RE_RYBELSUS.test(String(r.farmaco || '')));
   if (!ryb.length) return [];
   const out = [{ campo: 'Rybelsus: formulazione', stato: 'info',
     note: 'Erogare il dosaggio effettivamente prescritto, senza sostituzioni, e avvisare il paziente del rischio di sovradosaggio. Equivalenze vecchia → nuova formulazione: 3 mg = 1,5 mg, 7 mg = 4 mg, 14 mg = 9 mg (circ. FF.Lig 0016/2026, Nota Regione Liguria 50839/2026).' }];
@@ -213,12 +226,14 @@ function _controlliRybelsus(righe) {
 }
 
 // Controlli sui farmaci con regole proprie. stato = statoRicetta, data = data di
-// prescrizione (modulo o foto), oggi = data odierna. Solo ricette SSN.
-function controlliFarmaci(r, { tipo, stato, data, oggi } = {}) {
+// prescrizione (modulo o foto), oggi = data odierna, farmaciModulo = farmaco del
+// modulo e farmaci letti (riconoscimento anche senza righe). Solo ricette SSN.
+function controlliFarmaci(r, { tipo, stato, data, oggi, farmaciModulo } = {}) {
   if (!r || typeof r !== 'object' || tipo !== 'ssn') return [];
   const righe = _righe(r.righe);
   const ricetta = r.ricetta && typeof r.ricetta === 'object' ? r.ricetta : {};
-  return [..._controlliPaxlovid(righe, ricetta, { stato, data, oggi }), ..._controlliRybelsus(righe)];
+  const nomi = (Array.isArray(farmaciModulo) ? farmaciModulo : []).map(n => String(n == null ? '' : n)).filter(Boolean);
+  return [..._controlliPaxlovid(righe, ricetta, nomi, { stato, data, oggi }), ..._controlliRybelsus(righe, nomi)];
 }
 
 // Righe e dati della ricetta da usare: solo da una foto vista. Con foto quelli
