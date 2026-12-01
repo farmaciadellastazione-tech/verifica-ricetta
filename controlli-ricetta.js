@@ -73,6 +73,7 @@ function siglaDpcDaRighe(righe, { complete = true } = {}) {
 // codice di patologia; quelli per reddito (E0x) non contano.
 function _codiceEsenzione(parte) {
   const t = parte.replace(/["'\s._\-]/g, '');
+  if (/^TDL0?1$/.test(t)) return 'TDL01'; // anche "TDL 1"
   if (/^(NON|NESSUN|NULL|NONE)/.test(t) || t.includes('ESENT')) return '';
   if (!/^[A-Z0-9]{2,8}$/.test(t) || !/\d/.test(t)) return '';
   if (/^E\d{2}$/.test(t)) return ''; // reddito, non patologia
@@ -90,6 +91,7 @@ function _esenzione(v) {
     const pezzi = gruppo.split(/[\s\-]+/).map(p => p.replace(/["'._]/g, '')).filter(Boolean);
     for (let i = 0; i < pezzi.length; i++) {
       let p = pezzi[i];
+      if (/^(ESENZ|ESENT|COD)[A-Z]*$/.test(p)) continue; // etichette: "ESENZIONE 048", "COD. 048"
       if (/^[A-Z]+$/.test(p) && /^\d/.test(pezzi[i + 1] || '')) p += pezzi[++i];
       const c = _codiceEsenzione(p);
       if (c) codici.push(c);

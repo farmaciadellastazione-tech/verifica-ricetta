@@ -306,3 +306,16 @@ describe('controlliConfezioni — esenzione come elenco o con spazi dentro il co
     expect(controlliConfezioni({ righe: [riga('Oxycontin', 'no', { confezioni: 6 })], esenzione: 'T.D.L. 01' })).toEqual([]);
   });
 });
+
+// code review build 157: parole di etichetta davanti al codice, "TDL 1".
+describe('controlliConfezioni — etichette davanti al codice e TDL senza zero', () => {
+  const tre = [riga('A', 'no', { confezioni: 3 })];
+  it('"ESENZIONE 048", "ESENTE 048", "CODICE 048", "COD. 048" → 048 (limite 3)', () => {
+    for (const es of ['ESENZIONE 048', 'ESENTE 048', 'CODICE 048', 'COD. 048']) expect(controlliConfezioni({ righe: tre, esenzione: es })).toEqual([]);
+  });
+
+  it('"TDL 1" e "TDL1" valgono TDL01 (limite 6)', () => {
+    const sei = [riga('Oxycontin', 'no', { confezioni: 6 })];
+    for (const es of ['TDL 1', 'TDL1']) expect(controlliConfezioni({ righe: sei, esenzione: es })).toEqual([]);
+  });
+});
