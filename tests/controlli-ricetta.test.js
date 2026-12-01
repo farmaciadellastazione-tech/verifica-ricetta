@@ -438,3 +438,17 @@ describe('controlliFarmaci — farmaco dal modulo, data illeggibile, formati, er
     expect(c.find(x => /scadut/i.test(x.note)).campo).toMatch(/data/i);
   });
 });
+
+// code review build 160.
+describe('controlliFarmaci — Paxlovid con formato sconosciuto o quantita\' illeggibile', () => {
+  const oggi = new Date(2026, 11, 2);
+  it('formato sconosciuto (es. senza foto) → attenzione: confermare che sia dematerializzata', () => {
+    const c = controlliFarmaci({ righe: [], ricetta: {} }, { tipo: 'ssn', data: '01/12/2026', oggi, farmaciModulo: ['Paxlovid'] });
+    expect(c.some(x => x.stato === 'attenzione' && /dematerializzata/i.test(x.note))).toBe(true);
+  });
+
+  it('due righe di Paxlovid, una con quantita\' illeggibile → errore una confezione per ricetta', () => {
+    const c = controlliFarmaci({ righe: [riga('Paxlovid', 'no', { confezioni: 1 }), riga('Paxlovid', 'no', { confezioni: null })], ricetta: { formato: 'dematerializzata' } }, { tipo: 'ssn', data: '01/12/2026', oggi });
+    expect(c.some(x => x.stato === 'errore' && /una confezione/i.test(x.note))).toBe(true);
+  });
+});

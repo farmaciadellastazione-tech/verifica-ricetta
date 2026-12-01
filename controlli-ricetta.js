@@ -189,9 +189,13 @@ function _controlliPaxlovid(righe, ricetta, nomi, { stato, data, oggi }) {
   } else if (formato === 'sasn') {
     out.push({ campo: 'Paxlovid: formato della ricetta', stato: 'attenzione',
       note: 'Ricetta SASN: Paxlovid si eroga solo su ricetta dematerializzata, verificare che non sia il modulo cartaceo (avviso Federfarma SP 08/08/2024).' });
+  } else if (formato !== 'dematerializzata') {
+    out.push({ campo: 'Paxlovid: formato della ricetta', stato: 'attenzione',
+      note: 'Formato della ricetta non letto: Paxlovid si eroga solo su ricetta dematerializzata, la cartacea non è valida (avviso Federfarma SP 08/08/2024).' });
   }
+  // Una riga con quantita' illeggibile conta almeno 1 confezione.
   const pezzi = pax.map(r => _confezioni(r.confezioni));
-  if (pezzi.some(p => p !== null) && pezzi.reduce((a, p) => a + (p || 0), 0) > 1) {
+  if (pax.length > 1 || pezzi.reduce((a, p) => a + (p === null ? 1 : p), 0) > 1) {
     out.push({ campo: 'Paxlovid: confezioni', stato: 'errore', bloccante: true,
       note: 'Paxlovid: si prescrive e si eroga una confezione per ricetta (avviso Federfarma SP 08/08/2024).' });
   }
