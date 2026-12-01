@@ -261,3 +261,21 @@ describe('controlliConfezioni — piu\' codici di esenzione', () => {
     expect(controlliConfezioni({ righe: tre, esenzione: 'E01/E02' })).toHaveLength(1);
   });
 });
+
+// code review build 155: codici separati da spazio, trattino o "e".
+describe('controlliConfezioni — codici di esenzione separati da spazio, trattino o "e"', () => {
+  const tre = [riga('A', 'no', { confezioni: 3 })];
+  it('"E01 E02" e "E01-E02" → solo reddito, limite 2', () => {
+    for (const es of ['E01 E02', 'E01-E02']) expect(controlliConfezioni({ righe: tre, esenzione: es })).toHaveLength(1);
+  });
+
+  it('"048 TDL01" → TDL01 (limite 6); "TDL 01" resta TDL01', () => {
+    const sei = [riga('Oxycontin', 'no', { confezioni: 6 })];
+    expect(controlliConfezioni({ righe: sei, esenzione: '048 TDL01' })).toEqual([]);
+    expect(controlliConfezioni({ righe: sei, esenzione: 'TDL 01' })).toEqual([]);
+  });
+
+  it('"048 e E01" → codice di patologia, limite 3', () => {
+    expect(controlliConfezioni({ righe: tre, esenzione: '048 e E01' })).toEqual([]);
+  });
+});

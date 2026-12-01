@@ -79,7 +79,10 @@ function _codiceEsenzione(parte) {
   return t;
 }
 function _esenzione(v) {
-  const codici = String(v == null ? '' : v).toUpperCase().split(/[\/,+;|]+/).map(_codiceEsenzione).filter(Boolean);
+  const testo = String(v == null ? '' : v).toUpperCase()
+    .replace(/TDL[\s\-]*0?1\b/g, 'TDL01'); // "TDL 01" prima di separare sugli spazi
+  // Separatori: / , + ; | spazio trattino e la parola "e" ("048 e E01").
+  const codici = testo.split(/\s+E\s+|[\s\/,+;|\-]+/).map(_codiceEsenzione).filter(Boolean);
   return codici.includes('TDL01') ? 'TDL01' : (codici[0] || '');
 }
 
