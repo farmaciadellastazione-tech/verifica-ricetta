@@ -1,0 +1,142 @@
+// controlli-ricetta.js — controlli deterministici sulle righe lette da Gemini.
+//
+// Gemini riporta, riga per riga, farmaco, numero di confezioni, sigla DPC e
+// clausola di non sostituibilita' (campo "righe"), e per la ricetta formato,
+// regione ed esenzione (campo "ricetta"). Le DECISIONI le prende questo codice,
+// con regole fisse e testate (tests/controlli-ricetta.test.js), non il prompt.
+//
+// Fonti:
+//   • circ. FF.Lig 0107 del 18/11/2026: la sigla DPC appartiene alla riga in coda
+//     alla quale, sotto la quale o nel cui campo NOTA e' scritta.
+//   • circ. FF.Lig 0047 del 30/04/2024 + DGR Liguria 375/2024: ricetta mista
+//     DPC + convenzionata, niente doppio canale.
+//   • circ. FF.Lig 0079 del 04/08/2026 + Nota Regione Liguria 0403432 del
+//     03/08/2026: confezioni per ricetta SSN (2; 3 con esenzione per patologia,
+//     max 60 gg; 6 per antibiotici monodose, fleboclisi, interferone, oppiacei
+//     TDL01 su rossa/dematerializzata). La "6 pezzi per 180 gg" e' decaduta.
+//   • Disciplinare DPC 2023 (Delibera ALiSa 130/2023, All.1; accordo prorogato al
+//     31/05/2027): A.2 clausola di non sostituibilita' con motivazione sintetica
+//     (codici 1-4); E.11 rossa di altra regione non dispensabile in DPC, SASN in
+//     convenzionata.
+//
+// Logica pura come canale-eparine.js (da cui usa isEnoxaparina, caricato prima):
+// index.html via <script src>, vitest via import.
+
+// "si" | "no" | "illeggibile" da quello che scrive Gemini (anche true/false, "Sì").
+function _siNo(v) {
+  if (v === true) return 'si';
+  if (v === false) return 'no';
+  const t = String(v == null ? '' : v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  if (t === 'si' || t === 'yes' || t === 'presente') return 'si';
+  if (t === 'no' || t === 'assente') return 'no';
+  return 'illeggibile';
+}
+
+function _righe(righe) {
+  return (Array.isArray(righe) ? righe : []).filter(r => r && typeof r === 'object');
+}
+
+function _isEnox(farmaco) {
+  return typeof globalThis.isEnoxaparina === 'function' && globalThis.isEnoxaparina(farmaco);
+}
+
+// Numero intero >= 1 oppure null (illeggibile).
+function _confezioni(v) {
+  const n = typeof v === 'number' ? v : parseInt(String(v == null ? '' : v).trim(), 10);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+// Sigla DPC dell'enoxaparina: 'presente' | 'assente' | 'mista' | 'non_visibile'
+// (gli stessi valori che canaleEnoxaparina si aspetta).
+function siglaDpcDaRighe(righe) {
+  const rr = _righe(righe);
+  const enox = rr.filter(r => _isEnox(r.farmaco));
+  if (!enox.length) return 'non_visibile'; // riga dell'enoxaparina non letta
+  const tutte = rr.map(r => _siNo(r.dpc));
+  // Mista provata: almeno una riga leggibile con DPC e una senza.
+  if (tutte.includes('si') && tutte.includes('no')) return 'mista';
+  const sigleEnox = enox.map(r => _siNo(r.dpc));
+  if (sigleEnox.every(s => s === 'si')) return 'presente'; // basta la riga dell'enoxaparina
+  if (tutte.every(s => s === 'no')) return 'assente';     // serve leggere tutte le righe
+  return 'non_visibile';
+}
+
+const FONTE_CONFEZIONI = 'circ. FF.Lig 0079/2026, Nota Regione Liguria 0403432/2026';
+
+// Confezioni per ricetta SSN. Sempre "attenzione": le eccezioni fino a 6
+// (antibiotici monodose, fleboclisi, interferone) il codice non le riconosce.
+function controlliConfezioni({ righe, esenzione } = {}) {
+  const rr = _righe(righe);
+  if (!rr.length) return [];
+  const pezzi = rr.map(r => _confezioni(r.confezioni));
+  if (pezzi.some(p => p === null)) return []; // una riga illeggibile: nessuna conclusione
+  const totale = pezzi.reduce((a, b) => a + b, 0);
+  const es = String(esenzione || '').trim().toUpperCase();
+  const limite = es === 'TDL01' ? 6 : es ? 3 : 2;
+  if (totale <= limite) return [];
+  const regola = es === 'TDL01'
+    ? 'con esenzione TDL01 (oppiacei per terapia del dolore) il limite su ricetta rossa o dematerializzata è 6 (30 giorni di terapia solo su ricettario a ricalco)'
+    : es
+      ? `con esenzione ${es} il limite è 3 confezioni e la prescrizione non può superare i 60 giorni di terapia`
+      : 'il limite SSN è 2 confezioni per ricetta (3 con esenzione per patologia o malattia rara)';
+  return [{
+    campo: 'Numero confezioni',
+    stato: 'attenzione',
+    note: `${totale} confezioni su questa ricetta: ${regola}. Fino a 6 solo per antibiotici in confezione monodose, medicinali per fleboclisi e interferone per epatite cronica (${FONTE_CONFEZIONI}).`,
+  }];
+}
+
+// Clausola "non sostituibile" senza motivazione sintetica valida (codici 1-4).
+function controlliNonSostituibile({ righe } = {}) {
+  const senza = _righe(righe).filter(r =>
+    _siNo(r.non_sostituibile) === 'si' && !/^[1-4]$/.test(String(r.motivazione_ns == null ? '' : r.motivazione_ns).trim()));
+  if (!senza.length) return [];
+  const nomi = senza.map(r => String(r.farmaco || 'farmaco non leggibile').trim()).join(', ');
+  return [{
+    campo: 'Clausola di non sostituibilità',
+    stato: 'attenzione',
+    note: `"Non sostituibile" senza la motivazione sintetica (codici 1-4) per: ${nomi}. La clausola deve essere corredata obbligatoriamente da una sintetica motivazione (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto A.2).`,
+  }];
+}
+
+// Farmaci con sigla DPC su rossa di altra regione (non dispensabili in DPC) o su
+// ricetta SASN (erogati in convenzionata).
+function controlliDpcFormato({ righe, formato, regione } = {}) {
+  const dpc = _righe(righe).filter(r => _siNo(r.dpc) === 'si');
+  if (!dpc.length) return [];
+  const nomi = dpc.map(r => String(r.farmaco || '').trim()).filter(Boolean).join(', ') || 'farmaci con sigla DPC';
+  const f = String(formato || '').toLowerCase().trim();
+  const reg = String(regione || '').toLowerCase().trim();
+  if (f === 'rossa' && reg === 'altra') {
+    return [{
+      campo: 'DPC su ricetta di altra regione',
+      stato: 'errore',
+      note: `${nomi}: ricetta rossa cartacea di un'altra regione, non dispensabile in DPC (solo la dematerializzata fuori regione lo è). Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11.`,
+    }];
+  }
+  if (f === 'sasn') {
+    return [{
+      campo: 'DPC su ricetta SASN',
+      stato: 'attenzione',
+      note: `${nomi}: sulle ricette SASN (personale navigante) i farmaci DPC si erogano in regime convenzionato, non in DPC. Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11.`,
+    }];
+  }
+  return [];
+}
+
+// Tutti i controlli da aggiungere al risultato. Solo ricette SSN.
+function controlliRicetta(r, { tipo } = {}) {
+  if (!r || typeof r !== 'object' || tipo !== 'ssn') return [];
+  const ricetta = r.ricetta && typeof r.ricetta === 'object' ? r.ricetta : {};
+  return [
+    ...controlliConfezioni({ righe: r.righe, esenzione: ricetta.esenzione }),
+    ...controlliNonSostituibile({ righe: r.righe }),
+    ...controlliDpcFormato({ righe: r.righe, formato: ricetta.formato, regione: ricetta.regione }),
+  ];
+}
+
+// ── Export per browser + Node ────────────────────────────────────────────
+
+const _exportsControlli = { siglaDpcDaRighe, controlliConfezioni, controlliNonSostituibile, controlliDpcFormato, controlliRicetta };
+Object.assign(globalThis, _exportsControlli);
+if (typeof module !== 'undefined' && module.exports) module.exports = _exportsControlli;
