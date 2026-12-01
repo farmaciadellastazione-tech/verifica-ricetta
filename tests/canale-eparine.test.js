@@ -86,6 +86,17 @@ describe('canaleEnoxaparina — decisione del canale', () => {
     expect(r.motivo).toMatch(/colonna NOTA/);
   });
 
+  it('sigla non visibile: dice di cercarla anche accanto o sotto la riga del farmaco (circ. 0107)', () => {
+    const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'non_visibile' });
+    expect(r.motivo).toMatch(/sotto la riga del farmaco/i);
+    expect(r.motivo).toMatch(/contiene farmaci in DPC/i);
+  });
+
+  it('sigla assente: il messaggio parla della sigla sulla ricetta, non solo del campo note', () => {
+    const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'assente' });
+    expect(r.motivo).toMatch(/sulla ricetta/i);
+  });
+
   it('data non leggibile → DA_VERIFICARE, si chiede di controllare la data', () => {
     const r = canaleEnoxaparina({ ...base, data: '', siglaDpc: 'presente' });
     expect(r.canale).toBe('DA_VERIFICARE');
@@ -129,6 +140,23 @@ describe('caricamento nell\'app', () => {
     // anche le regole operative sulle note AIFA devono escludere la sigla DPC
     const regole = html.slice(html.indexOf('REGOLE OPERATIVE PER CONTROLLO NOTE AIFA'), html.indexOf('FARMACI CHE RICHIEDONO SPECIALISTA'));
     expect(regole).toMatch(/"DPC"/);
+  });
+
+  // circ. FF.Lig 0107 del 18/11/2026: la sigla DPC puo' stare in coda alla riga
+  // del farmaco, a capo sotto la riga (caso reale sfuggito il 1/12/2026) o nella
+  // colonna NOTA; la scritta stampata "contiene farmaci in DPC..." non conta.
+  it('il prompt cerca la sigla DPC anche in coda o sotto la riga del farmaco (circ. 0107)', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    expect(riga).toMatch(/0107/);
+    expect(riga).toMatch(/in coda alla riga del farmaco/i);
+    expect(riga).toMatch(/a capo/i);
+    expect(riga).toMatch(/INHIXA\*6SIR 4000UI 0\.4ML/);
+  });
+
+  it('il prompt ignora la scritta "contiene farmaci in DPC nella regione di prescrizione"', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    expect(riga).toMatch(/contiene farmaci in DPC nella regione di prescrizione/i);
+    expect(riga).toMatch(/NON e' la sigla/i);
   });
 
   it('il prompt descrive il promemoria DEM (colonna NOTA dopo QTA, "---" = vuota) e le caselle barrate con # sulla rossa', () => {

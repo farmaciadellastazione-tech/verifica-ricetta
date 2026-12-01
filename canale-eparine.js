@@ -1,10 +1,14 @@
 // canale-eparine.js — canale di erogazione dell'enoxaparina (DPC o convenzionata).
 //
 // Fonti: circ. Federfarma Liguria FF.Lig 0100 del 23/10/2026 (allegata la nota
-// Regione Liguria Prot-2026-0524156 del 21/10/2026) e FF.Lig 0105 del 13/11/2026.
+// Regione Liguria Prot-2026-0524156 del 21/10/2026), FF.Lig 0105 del 13/11/2026 e
+// FF.Lig 0107 del 18/11/2026 (allegata la nota Regione Prot-2026-0573324).
 //   • Ricette SSN redatte fino al 15/11/2026 → DPC, entro i 30 gg di validità.
-//   • Dal 16/11/2026: sigla "DPC" nel campo note (indicazione A-PHT, profilassi
-//     TVP in chirurgia generale/ortopedica) → DPC; campo note vuoto → convenzionata.
+//   • Dal 16/11/2026: sigla "DPC" sulla ricetta (indicazione A-PHT, profilassi
+//     TVP in chirurgia generale/ortopedica) → DPC; nessuna sigla → convenzionata.
+//     La sigla può stare in coda o sotto la riga del farmaco oppure nel campo
+//     della nota AIFA (circ. 0107); la scritta stampata "contiene farmaci in DPC
+//     nella regione di prescrizione" non conta.
 //   • Biosimilari: il marchio prescritto non si sostituisce; con il solo principio
 //     attivo il farmacista può fornire un analogo.
 // Riguarda SOLO l'enoxaparina: le altre EBPM non sono citate dalle circolari.
@@ -68,13 +72,13 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
     motivo = 'Ricetta redatta fino al 15/11/2026: si eroga in DPC (entro i 30 giorni di validità), con o senza sigla.';
   } else if (siglaDpc === 'presente') {
     canale = 'DPC';
-    motivo = 'Sigla "DPC" nel campo note (profilassi TVP in chirurgia generale/ortopedica, A-PHT): ordine su GopenDPC.';
+    motivo = 'Sigla "DPC" sulla ricetta (profilassi TVP in chirurgia generale/ortopedica, A-PHT): ordine su GopenDPC.';
   } else if (siglaDpc === 'assente') {
     canale = 'CONVENZIONATA';
-    motivo = 'Campo note senza sigla "DPC": canale convenzionato, farmaco dal grossista e ticket regionale.';
+    motivo = 'Nessuna sigla "DPC" sulla ricetta (né accanto o sotto il farmaco né nel campo note): canale convenzionato, farmaco dal grossista e ticket regionale.';
   } else {
     canale = 'DA_VERIFICARE';
-    motivo = 'Campo note non visibile nella foto: controlla a destra delle prescrizioni la colonna NOTA del promemoria DEM (stampato o in PDF) o le caselle della nota AIFA della ricetta rossa, oppure la ricetta a video. Sigla "DPC" → DPC; caselle vuote o barrate → convenzionata.';
+    motivo = 'Sigla "DPC" non verificabile dalla foto: cercala in coda o sotto la riga del farmaco e a destra delle prescrizioni (colonna NOTA del promemoria DEM, stampato o in PDF, o caselle della nota AIFA della ricetta rossa), oppure sulla ricetta a video. Sigla "DPC" → DPC; nessuna sigla → convenzionata. La scritta "contiene farmaci in DPC nella regione di prescrizione" non conta (circ. FF.Lig 0107).';
   }
   return { canale, motivo, sostituzione };
 }
