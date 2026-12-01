@@ -513,6 +513,7 @@ let images = []; // [{base64, mime}, ...] - supporta fronte/retro o piu' allegat
 const MAX_IMAGES = 4;
 let fofiHits = [];      // prime 5 corrispondenze FOFI (vedi cercaVoci)
 let fofiTotale = 0;     // numero vero di corrispondenze, anche oltre le 5
+let righeDaFoto = null; // righe e dati della ricetta letti dall'ultima foto (per "Correggi e riverifica")
 let fofiDatiFoto = [];  // medico + farmaci letti da Gemini sulla foto: entrano nel confronto FOFI
 
 // Singolare se n è 1, altrimenti plurale ("1 segnalazione", "2 segnalazioni").
@@ -1493,9 +1494,11 @@ async function analizza() {
     }
     cercaFOFI();
     result = integraFOFI(result, { voci: fofiHits, totale: fofiTotale });
-    // Senza foto nessuno ha visto la ricetta: le righe (sigla DPC, confezioni)
-    // non devono venire dai campi del modulo, qualunque cosa risponda Gemini.
-    if (!images.length) result = { ...result, righe: [] };
+    // Righe (sigla DPC, confezioni) e dati della ricetta solo da una foto vista:
+    // senza foto quelli dell'analisi precedente, mai ricavati dai campi del modulo.
+    const datiRighe = righeDaUsare({ risultato: result, conFoto: images.length > 0, precedenti: righeDaFoto });
+    if (images.length) righeDaFoto = datiRighe;
+    result = { ...result, ...datiRighe };
     mostraRisultati(result);
     // Le foto non servono piu' una volta ottenuto l'esito: liberale subito
     // dalla memoria (su iOS l'accumulo di immagini blocca la PWA). "Correggi e
@@ -1871,7 +1874,7 @@ function nuovaVerifica() {
   document.getElementById('fofi-live-medico').innerHTML='';
   document.getElementById('fofi-live-farmaco').innerHTML='';
   document.getElementById('fofi-alert').classList.remove('show');
-  fofiHits=[]; fofiTotale=0; fofiDatiFoto=[];
+  fofiHits=[]; fofiTotale=0; fofiDatiFoto=[]; righeDaFoto = null;
   // NON resettare statoRicetta ne' tipoSelezionato: in genere il farmacista
   // controlla piu' ricette consecutive nello stesso stato/tipo (batch).
   rimuoviImg({stopPropagation:()=>{}});

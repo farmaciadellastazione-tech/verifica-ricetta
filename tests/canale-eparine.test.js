@@ -394,8 +394,11 @@ describe('canaleEnoxaparina — formato della ricetta', () => {
 describe('collegamento nell\'app (code review build 152)', () => {
   const html = () => readFileSync(resolve(ROOT, 'index.html'), 'utf8');
 
-  it('senza foto le righe vengono svuotate dal codice (niente righe ricavate dal modulo)', () => {
-    expect(html()).toMatch(/if \(!images\.length\) result = \{ \.\.\.result, righe: \[\] \};/);
+  // Aggiornato con la build 154: la regola "senza foto niente righe dal modulo" e'
+  // ora in righeDaUsare (testata in controlli-ricetta.test.js); qui si verifica
+  // che il risultato passi sempre da li'.
+  it('senza foto le righe non vengono dal modulo: il risultato passa sempre da righeDaUsare', () => {
+    expect(html()).toMatch(/result = \{ \.\.\.result, \.\.\.datiRighe \};/);
   });
 
   it('la completezza delle righe e formato/regione arrivano alle funzioni del sistema', () => {
@@ -410,5 +413,35 @@ describe('collegamento nell\'app (code review build 152)', () => {
 
   it('ultimoRisultato contiene anche i controlli del sistema (per "Correggi e riverifica")', () => {
     expect(html()).toMatch(/ultimoRisultato = \{ \.\.\.r, controlli: \[\.\.\.\(r\.controlli \|\| \[\]\), \.\.\.ctrlSistema\] \}/);
+  });
+});
+
+// code review build 153: il formato vale anche per la ricetta mista.
+describe('canaleEnoxaparina — formato e ricetta mista', () => {
+  const base = { tipo: 'ssn', farmaci: ['Inhixa 4000 UI'], data: '20/11/2026', siglaDpc: 'mista' };
+
+  it('SASN con sigle miste → CONVENZIONATA (su SASN non c\'e\' DPC), niente flag mista', () => {
+    const r = canaleEnoxaparina({ ...base, formato: 'sasn' });
+    expect(r.canale).toBe('CONVENZIONATA');
+    expect(r.mista).toBe(false);
+  });
+
+  it('SASN redatta fino al 15/11 con sigle miste → CONVENZIONATA', () => {
+    expect(canaleEnoxaparina({ ...base, data: '10/11/2026', formato: 'sasn' }).canale).toBe('CONVENZIONATA');
+  });
+
+  it('rossa di altra regione con sigle miste → DA_VERIFICARE (DPC non dispensabile), niente flag mista', () => {
+    const r = canaleEnoxaparina({ ...base, formato: 'rossa', regione: 'altra' });
+    expect(r.canale).toBe('DA_VERIFICARE');
+    expect(r.motivo).toMatch(/E\.11/);
+    expect(r.mista).toBe(false);
+  });
+});
+
+describe('collegamento nell\'app — righe dalla sola foto (code review build 153)', () => {
+  it('index.html usa righeDaUsare e conserva le righe della foto per "Correggi e riverifica"', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/righeDaUsare\(\{ risultato: result, conFoto: images\.length > 0, precedenti: righeDaFoto \}\)/);
+    expect(html).toMatch(/righeDaFoto = null;/); // azzerate con "Nuova verifica"
   });
 });

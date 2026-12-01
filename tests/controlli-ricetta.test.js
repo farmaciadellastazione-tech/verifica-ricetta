@@ -209,3 +209,39 @@ describe('controlliConfezioni — solo le esenzioni per patologia alzano il limi
     for (const es of ['013', '048', 'RDG010', '0A02']) expect(controlliConfezioni({ righe: tre, esenzione: es })).toEqual([]);
   });
 });
+
+// code review build 153: righe e dati della ricetta vengono solo dalla foto.
+import { righeDaUsare } from '../controlli-ricetta.js';
+
+describe('righeDaUsare — righe e dati della ricetta solo da una foto vista', () => {
+  const risultato = { righe: [riga('Inhixa', 'no')], ricetta: { formato: 'rossa', regione: 'liguria', righe_complete: 'true', esenzione: '' } };
+
+  it('con foto: righe e ricetta della risposta, righe_complete normalizzato a booleano', () => {
+    const d = righeDaUsare({ risultato, conFoto: true, precedenti: null });
+    expect(d.righe).toHaveLength(1);
+    expect(d.ricetta.formato).toBe('rossa');
+    expect(d.ricetta.righe_complete).toBe(true);
+  });
+
+  it('con foto: righe_complete assente o non vero → false', () => {
+    expect(righeDaUsare({ risultato: { righe: [], ricetta: {} }, conFoto: true }).ricetta.righe_complete).toBe(false);
+    expect(righeDaUsare({ risultato: { ricetta: { righe_complete: 'boh' } }, conFoto: true }).ricetta.righe_complete).toBe(false);
+  });
+
+  it('senza foto e senza analisi precedente: niente righe, niente formato (non si inventano dal modulo)', () => {
+    expect(righeDaUsare({ risultato, conFoto: false, precedenti: null })).toEqual({ righe: [], ricetta: {} });
+  });
+
+  it('senza foto ("Correggi e riverifica"): restano le righe lette dalla foto precedente', () => {
+    const precedenti = righeDaUsare({ risultato, conFoto: true });
+    expect(righeDaUsare({ risultato: { righe: [], ricetta: { formato: 'sasn' } }, conFoto: false, precedenti })).toBe(precedenti);
+  });
+});
+
+describe('controlliConfezioni — altre forme di "non esente"', () => {
+  const tre = [riga('A', 'no', { confezioni: 3 })];
+  it('"nessuna esenzione", "NON_ESENTE", "N.", "null", "none" → limite 2', () => {
+    for (const es of ['nessuna esenzione', 'NON_ESENTE', 'N.', 'null', 'none', 'non esente per reddito'])
+      expect(controlliConfezioni({ righe: tre, esenzione: es })).toHaveLength(1);
+  });
+});

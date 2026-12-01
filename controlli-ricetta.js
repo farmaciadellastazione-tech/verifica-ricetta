@@ -27,8 +27,8 @@ function _siNo(v) {
   if (v === true) return 'si';
   if (v === false) return 'no';
   const t = String(v == null ? '' : v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
-  if (t === 'si' || t === 'yes' || t === 'presente') return 'si';
-  if (t === 'no' || t === 'assente') return 'no';
+  if (t === 'si' || t === 'yes' || t === 'true' || t === 'presente') return 'si';
+  if (t === 'no' || t === 'false' || t === 'assente') return 'no';
   return 'illeggibile';
 }
 
@@ -67,10 +67,13 @@ function siglaDpcDaRighe(righe, { complete = true } = {}) {
 // Codice di esenzione che alza il limite di confezioni: '' se assente, "non
 // esente" o per reddito (E01-E0x: non e' un'esenzione per patologia), 'TDL01' per
 // gli oppiacei della terapia del dolore, altrimenti il codice (patologia/rara).
-const _NON_ESENTE = new Set(['', 'N', 'NO', 'NONESENTE', 'NESSUNA', 'NESSUNO', '-', '--', '---']);
+// Accetta solo valori con l'aspetto di un codice (lettere e cifre, 2-8 caratteri,
+// almeno una cifra): "nessuna esenzione", "NON_ESENTE", "N.", "null" non lo sono.
 function _esenzione(v) {
-  const t = String(v == null ? '' : v).toUpperCase().replace(/["'\s]/g, '');
-  if (_NON_ESENTE.has(t) || /^E\d{2}$/.test(t)) return '';
+  const t = String(v == null ? '' : v).toUpperCase().replace(/["'\s._\-]/g, '');
+  if (/^(NON|NESSUN|NULL|NONE)/.test(t) || t.includes('ESENT')) return '';
+  if (!/^[A-Z0-9]{2,8}$/.test(t) || !/\d/.test(t)) return '';
+  if (/^E\d{2}$/.test(t)) return ''; // reddito, non patologia
   return t;
 }
 
@@ -137,6 +140,20 @@ function controlliDpcFormato({ righe, formato, regione } = {}) {
   return [];
 }
 
+// Righe e dati della ricetta da usare: solo da una foto vista. Con foto quelli
+// della risposta (righe_complete normalizzato a booleano); senza foto quelli della
+// foto precedente ("Correggi e riverifica" rianalizza senza immagini), altrimenti
+// vuoti: Gemini non deve ricavarli dai campi del modulo.
+function righeDaUsare({ risultato, conFoto, precedenti } = {}) {
+  if (!conFoto) return precedenti || { righe: [], ricetta: {} };
+  const r = risultato && typeof risultato === 'object' ? risultato : {};
+  const ricetta = r.ricetta && typeof r.ricetta === 'object' ? r.ricetta : {};
+  return {
+    righe: _righe(r.righe),
+    ricetta: { ...ricetta, righe_complete: _siNo(ricetta.righe_complete) === 'si' },
+  };
+}
+
 // Tutti i controlli da aggiungere al risultato. Solo ricette SSN.
 function controlliRicetta(r, { tipo } = {}) {
   if (!r || typeof r !== 'object' || tipo !== 'ssn') return [];
@@ -150,6 +167,6 @@ function controlliRicetta(r, { tipo } = {}) {
 
 // ── Export per browser + Node ────────────────────────────────────────────
 
-const _exportsControlli = { siglaDpcDaRighe, controlliConfezioni, controlliNonSostituibile, controlliDpcFormato, controlliRicetta };
+const _exportsControlli = { righeDaUsare, siglaDpcDaRighe, controlliConfezioni, controlliNonSostituibile, controlliDpcFormato, controlliRicetta };
 Object.assign(globalThis, _exportsControlli);
 if (typeof module !== 'undefined' && module.exports) module.exports = _exportsControlli;
