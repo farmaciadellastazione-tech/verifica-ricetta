@@ -21,6 +21,9 @@
 // Logica pura, come fofi-match.js: caricata da index.html via <script src> e dai
 // test vitest via import. La decisione la prende questo codice, non Gemini.
 
+// Risposte di Gemini accettate come "mista" (dopo minuscole e senza virgolette).
+const VARIANTI_MISTA = new Set(['mista', 'misto', 'miste', 'misti', 'ricetta mista', 'mixed']);
+
 const DATA_NUOVE_REGOLE = 20261116; // yyyymmdd: dal 16/11/2026 conta la sigla DPC
 
 // Marchi citati dalla circolare 0100 ("Rovi" compare come "Enoxaparina Rovi").
@@ -74,18 +77,19 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
     : 'Prescritto il solo principio attivo: il farmacista può fornire un medicinale analogo (stesso dosaggio, forma e unità posologiche).';
 
   // Gemini (soprattutto i modelli di riserva) può rispondere "Presente", " ASSENTE "...
-  // "misto", "ricetta mista", "mixed", tra virgolette: varianti dei modelli di riserva.
+  // Varianti dei modelli di riserva: SOLO un elenco chiuso, niente ricerche
+  // approssimate ("non mista" non deve diventare "mista").
   const grezzo = String(siglaDpc || '').toLowerCase().replace(/["'«»]/g, '').trim();
-  const sigla = /\bmist[ao]\b|\bmixed\b/.test(grezzo) ? 'mista' : grezzo;
+  const sigla = VARIANTI_MISTA.has(grezzo) ? 'mista' : grezzo;
   const giorno = parseDataRicetta(data);
-  // Fino al 15/11/2026 l'enoxaparina è DPC con o senza sigla: le sigle diverse
-  // non provano una ricetta mista, quindi niente flag (e niente azione urgente).
-  const mista = sigla === 'mista' && (giorno === null || giorno >= DATA_NUOVE_REGOLE);
+  // Ricetta mista certa solo con data certa dal 16/11/2026: fino al 15/11
+  // l'enoxaparina è DPC con o senza sigla, quindi le sigle diverse non la provano.
+  const mista = sigla === 'mista' && giorno !== null && giorno >= DATA_NUOVE_REGOLE;
   let canale, motivo;
   if (giorno === null) {
     canale = 'DA_VERIFICARE';
-    motivo = mista
-      ? `Data di redazione non leggibile: controllala. La ricetta risulta mista (righe con la sigla "DPC" e righe senza): si eroga un solo canale, il farmaco più urgente per l'assistito (DGR 375/2024, circ. FF.Lig 0047).`
+    motivo = sigla === 'mista'
+      ? `Data di redazione non leggibile: controllala. Le righe hanno sigle "DPC" diverse: se la ricetta è redatta dal 16/11/2026 è mista e si eroga un solo canale, il farmaco più urgente per l'assistito (DGR 375/2024, circ. FF.Lig 0047); se è fino al 15/11 l'enoxaparina va in DPC e la ricetta è mista solo se gli altri farmaci sono in convenzionata.`
       : `Data di redazione non leggibile: controllala. Fino al 15/11/2026 → DPC; dal 16/11/2026 decide la sigla "DPC" sulla riga dell'enoxaparina (in coda o sotto la riga del farmaco, o nel campo note). Se la ricetta ha righe con la sigla e righe senza è mista: si eroga un solo canale, il farmaco più urgente per l'assistito (DGR 375/2024).`;
   } else if (giorno < DATA_NUOVE_REGOLE) {
     if (sigla === 'mista') {
@@ -100,7 +104,7 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
     motivo = `Ricetta mista DPC + convenzionata (righe con la sigla "DPC" e righe senza): non si possono erogare i due canali sulla stessa ricetta (DGR 375/2024, circ. FF.Lig 0047). Si sceglie un solo canale: l'assistito indica il farmaco più urgente e si eroga solo quello; gli altri farmaci non si possono erogare con questa ricetta.`;
   } else if (sigla === 'presente') {
     canale = 'DPC';
-    motivo = `Sigla "DPC" sulla riga dell'enoxaparina (profilassi TVP in chirurgia generale/ortopedica, A-PHT): ordine su GopenDPC.`;
+    motivo = `Sigla "DPC" sulla riga dell'enoxaparina (profilassi TVP in chirurgia generale/ortopedica, A-PHT): ordine su GopenDPC. Se sulla ricetta ci sono anche farmaci in convenzionata la ricetta è mista: si eroga un solo canale (DGR 375/2024).`;
   } else if (sigla === 'assente') {
     canale = 'CONVENZIONATA';
     motivo = `Nessuna sigla "DPC" sulla ricetta: né sulla riga dell'enoxaparina (in coda, sotto o nel campo note) né sulle altre righe. Canale convenzionato, farmaco dal grossista e ticket regionale.`;

@@ -174,10 +174,25 @@ describe('canaleEnoxaparina — decisione del canale', () => {
     expect(azioneUrgenteEnox(r)).toBeNull();
   });
 
-  it('ricetta mista con data illeggibile: resta da verificare ma il messaggio dice che risulta mista', () => {
+  // code review build 150: con la data illeggibile la ricetta potrebbe essere di
+  // prima del 16/11 (sigle non decisive): niente azione urgente, messaggio condizionale.
+  it('sigle miste con data illeggibile: da verificare, niente azione urgente, dipende dalla data', () => {
     const r = canaleEnoxaparina({ ...base, data: '', siglaDpc: 'mista' });
-    expect(r.mista).toBe(true);
-    expect(r.motivo).toMatch(/risulta mista/i);
+    expect(r.canale).toBe('DA_VERIFICARE');
+    expect(r.mista).toBe(false);
+    expect(azioneUrgenteEnox(r)).toBeNull();
+    expect(r.motivo).toMatch(/dal 16\/11\/2026[^.]*mista/i);
+  });
+
+  it('risposte negate o dubbie di Gemini ("non mista", "non_visibile (mista?)") non diventano MISTA; "miste" sì', () => {
+    for (const v of ['non mista', 'non è mista', 'non_visibile (mista?)'])
+      expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: v }).canale).not.toBe('MISTA');
+    expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'miste' }).canale).toBe('MISTA');
+  });
+
+  it('DPC con sigla: il messaggio ricorda di controllare che gli altri farmaci non siano in convenzionata', () => {
+    const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'presente' });
+    expect(r.motivo).toMatch(/convenzionata[^.]*un solo canale/i);
   });
 
   it('"misto" (variante del modello di riserva) → MISTA', () => {
@@ -285,11 +300,23 @@ describe('caricamento nell\'app', () => {
     expect(riga).toMatch(/sigla di tutte le righe[^.]*non_visibile/i);
   });
 
-  // code review build 149: se l'app non mostra il riquadro (es. scheda "bianca")
-  // l'avviso di Gemini non deve sparire: meglio un doppione che un avviso perso.
-  it('il prompt fa aggiungere a Gemini il controllo ricetta mista anche con l\'enoxaparina', () => {
+  // code review build 150: con l'enoxaparina il controllo di Gemini contraddiceva
+  // il riquadro (fino al 15/11) o lo duplicava: con l'enoxaparina lo fa l'app.
+  // (Il caso "scheda bianca su foto SSN" lo copre gia' il controllo di discordanza tipo.)
+  it('il prompt: con l\'enoxaparina il controllo ricetta mista lo fa il sistema, Gemini no', () => {
     const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
-    expect(riga).toMatch(/ricetta mista[^.]*aggiungilo comunque/i);
+    expect(riga).toMatch(/NON aggiungere[^.]*ricetta mista/i);
+    expect(riga).not.toMatch(/aggiungilo comunque/i);
+  });
+
+  it('il prompt chiede di leggere tutte le righe DENTRO il caso (b) ricetta mista, prima di "Altrimenti"', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    const iB = riga.indexOf('(b) RICETTA MISTA');
+    const iTutte = riga.search(/sigla di tutte le righe/i);
+    const iAltrimenti = riga.indexOf('Altrimenti (nessuno dei casi a-b)');
+    expect(iB).toBeGreaterThan(-1);
+    expect(iTutte).toBeGreaterThan(iB);
+    expect(iTutte).toBeLessThan(iAltrimenti);
   });
 
   it('il prompt: per "presente" basta la riga dell\'enoxaparina, anche se altre righe non si leggono', () => {
