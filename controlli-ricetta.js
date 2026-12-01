@@ -78,11 +78,23 @@ function _codiceEsenzione(parte) {
   if (/^E\d{2}$/.test(t)) return ''; // reddito, non patologia
   return t;
 }
+// v: elenco di codici (schema: "esenzione": ["048", "E01"]) oppure testo libero
+// (modelli di riserva). Separatori tra codici: / , + ; | ; dentro un gruppo spazi
+// e trattini separano, ma un prefisso di sole lettere seguito da cifre si riunisce
+// ("E 01" -> E01, "RF 0280" -> RF0280, "T.D.L. 01" -> TDL01).
 function _esenzione(v) {
-  const testo = String(v == null ? '' : v).toUpperCase()
-    .replace(/TDL[\s\-]*0?1\b/g, 'TDL01'); // "TDL 01" prima di separare sugli spazi
-  // Separatori: / , + ; | spazio trattino e la parola "e" ("048 e E01").
-  const codici = testo.split(/\s+E\s+|[\s\/,+;|\-]+/).map(_codiceEsenzione).filter(Boolean);
+  const testo = (Array.isArray(v) ? v.join(',') : String(v == null ? '' : v)).toUpperCase();
+  if (/\bNON[\s_\-]*ESENT|\bNESSUNA[\s_\-]*ESENZ/.test(testo)) return '';
+  const codici = [];
+  for (const gruppo of testo.split(/[\/,+;|]+/)) {
+    const pezzi = gruppo.split(/[\s\-]+/).map(p => p.replace(/["'._]/g, '')).filter(Boolean);
+    for (let i = 0; i < pezzi.length; i++) {
+      let p = pezzi[i];
+      if (/^[A-Z]+$/.test(p) && /^\d/.test(pezzi[i + 1] || '')) p += pezzi[++i];
+      const c = _codiceEsenzione(p);
+      if (c) codici.push(c);
+    }
+  }
   return codici.includes('TDL01') ? 'TDL01' : (codici[0] || '');
 }
 

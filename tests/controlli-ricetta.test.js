@@ -279,3 +279,30 @@ describe('controlliConfezioni — codici di esenzione separati da spazio, tratti
     expect(controlliConfezioni({ righe: tre, esenzione: '048 e E01' })).toEqual([]);
   });
 });
+
+// code review build 156: esenzione come elenco di codici; spazi e trattini dentro un codice.
+describe('controlliConfezioni — esenzione come elenco o con spazi dentro il codice', () => {
+  const tre = [riga('A', 'no', { confezioni: 3 })];
+  it('elenco di codici dallo schema: ["048", "E01"] → patologia (limite 3); ["E01"] → reddito (limite 2)', () => {
+    expect(controlliConfezioni({ righe: tre, esenzione: ['048', 'E01'] })).toEqual([]);
+    expect(controlliConfezioni({ righe: tre, esenzione: ['E01'] })).toHaveLength(1);
+    expect(controlliConfezioni({ righe: tre, esenzione: [] })).toHaveLength(1);
+  });
+
+  it('"E 01" e "E-01" sono reddito (limite 2), non il codice "01"', () => {
+    for (const es of ['E 01', 'E-01', ['E 01']]) expect(controlliConfezioni({ righe: tre, esenzione: es })).toHaveLength(1);
+  });
+
+  it('"RF 0280" resta RF0280 nel messaggio', () => {
+    const c = controlliConfezioni({ righe: [riga('A', 'no', { confezioni: 4 })], esenzione: 'RF 0280' });
+    expect(c[0].note).toMatch(/RF0280/);
+  });
+
+  it('"NON ESENTE 048" → nessuna esenzione (limite 2)', () => {
+    expect(controlliConfezioni({ righe: tre, esenzione: 'NON ESENTE 048' })).toHaveLength(1);
+  });
+
+  it('"T.D.L. 01" vale TDL01 (limite 6)', () => {
+    expect(controlliConfezioni({ righe: [riga('Oxycontin', 'no', { confezioni: 6 })], esenzione: 'T.D.L. 01' })).toEqual([]);
+  });
+});
