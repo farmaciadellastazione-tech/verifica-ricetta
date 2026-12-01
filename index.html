@@ -1546,10 +1546,12 @@ function mostraRisultati(r) {
   // se segnalano qualcosa, l'intestazione non puo' restare "valida".
   // Farmaci con regole proprie (Paxlovid, Rybelsus): le sole informazioni non
   // abbassano il verdetto e non servono a "Correggi e riverifica".
-  const farmaciSistema = controlliFarmaci(r, { tipo: tipoSelezionato, stato: statoRicetta, data: document.getElementById('f-data').value || r.data_prescrizione, oggi: new Date() });
+  const farmaciSistema = controlliFarmaci(r, { tipo: tipoSelezionato, stato: statoRicetta, data: document.getElementById('f-data').value || r.data_prescrizione, farmaciModulo: [document.getElementById('f-farmaco').value, ...(Array.isArray(r.farmaci) ? r.farmaci : [])], oggi: new Date() });
   const ctrlSistema = [...controlliRicetta(r, { tipo: tipoSelezionato }), ...farmaciSistema.filter(c => c.stato !== 'info')];
   const infoSistema = farmaciSistema.filter(c => c.stato === 'info');
   if (r.verdetto === 'VALIDA' && ctrlSistema.length) r = { ...r, verdetto: 'ATTENZIONE' };
+  // Errori bloccanti del sistema (es. Paxlovid su cartacea o scaduto): ricetta non valida.
+  if (ctrlSistema.some(c => c.bloccante) && r.verdetto !== 'SOSPETTA_FALSA') r = { ...r, verdetto: 'NON_VALIDA', punteggio: Math.min(Number(r.punteggio) || 0, 40) };
   // "Correggi e riverifica" e il riepilogo leggono ultimoRisultato: anche i controlli del sistema.
   ultimoRisultato = { ...r, controlli: [...(r.controlli || []), ...ctrlSistema] };
   const isSospetta = r.verdetto === 'SOSPETTA_FALSA';

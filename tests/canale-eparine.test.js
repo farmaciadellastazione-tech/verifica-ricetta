@@ -520,3 +520,15 @@ describe('collegamento nell\'app — controlli su farmaci specifici', () => {
     expect(html).toMatch(/farmaciSistema\.filter\(c => c\.stato !== 'info'\)/);
   });
 });
+
+describe('collegamento nell\'app — Paxlovid (code review build 159)', () => {
+  const html = () => readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+  it('controlliFarmaci riceve anche il farmaco del modulo e quelli letti', () => {
+    expect(html()).toMatch(/farmaciModulo: \[document\.getElementById\('f-farmaco'\)\.value, \.\.\.\(Array\.isArray\(r\.farmaci\) \? r\.farmaci : \[\]\)\]/);
+  });
+
+  it('un errore bloccante porta il verdetto a NON_VALIDA e limita il punteggio', () => {
+    expect(html()).toMatch(/ctrlSistema\.some\(c => c\.bloccante\)/);
+    expect(html()).toMatch(/verdetto: 'NON_VALIDA'/);
+  });
+});
