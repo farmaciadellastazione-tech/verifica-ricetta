@@ -472,3 +472,30 @@ describe('collegamento nell\'app — righe precedenti solo per "Correggi e river
     expect(iAzzera).toBeLessThan(html.indexOf('righeDaUsare(', iAn));
   });
 });
+
+// code review build 155.
+describe('canaleEnoxaparina — rossa di altra regione: data', () => {
+  const base = { tipo: 'ssn', farmaci: ['Inhixa 4000 UI'], siglaDpc: 'mista', formato: 'rossa', regione: 'altra' };
+
+  it('fino al 15/11 con sigle miste: l\'enoxaparina e\' DPC con o senza sigla, quindi non dispensabile', () => {
+    const r = canaleEnoxaparina({ ...base, data: '10/11/2026' });
+    expect(r.canale).toBe('DA_VERIFICARE');
+    expect(r.motivo).toMatch(/15\/11\/2026/);
+    expect(r.motivo).not.toMatch(/vanno valutate per il canale convenzionato/);
+  });
+
+  it('data illeggibile: resta l\'invito a controllare la data', () => {
+    expect(canaleEnoxaparina({ ...base, data: '' }).motivo).toMatch(/Data di redazione non leggibile/);
+    expect(canaleEnoxaparina({ ...base, siglaDpc: 'presente', data: '' }).motivo).toMatch(/Data di redazione non leggibile/);
+  });
+});
+
+describe('collegamento nell\'app — correzione e analisi fallita (code review build 155)', () => {
+  it('correzioneInCorso si azzera solo dopo un\'analisi riuscita (dopo righeDaUsare)', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    const iAn = html.indexOf('async function analizza() {');
+    const iRighe = html.indexOf('righeDaUsare(', iAn);
+    const iReset = html.indexOf('correzioneInCorso = false;', iAn);
+    expect(iReset).toBeGreaterThan(iRighe);
+  });
+});

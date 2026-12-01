@@ -128,9 +128,17 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc, formato, regione } =
       const conSigleMiste = sigla === 'mista';
       mista = false;
       canale = 'DA_VERIFICARE';
-      motivo = conSigleMiste
-        ? 'Ricetta rossa cartacea di un\'altra regione con righe con la sigla "DPC" e righe senza: le righe con la sigla DPC non sono dispensabili in DPC (solo la dematerializzata fuori regione lo è); le righe senza sigla vanno valutate per il canale convenzionato (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).'
-        : 'Ricetta rossa cartacea di un\'altra regione: non dispensabile in DPC, solo la dematerializzata fuori regione lo è (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).';
+      const fonte = ' (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).';
+      const prima = giorno !== null && giorno < DATA_NUOVE_REGOLE;
+      motivo = (giorno === null ? 'Data di redazione non leggibile: controllala. ' : '') + (
+        conSigleMiste && prima
+          ? 'Ricetta rossa cartacea di un\'altra regione redatta fino al 15/11/2026: l\'enoxaparina è DPC con o senza sigla, quindi non è dispensabile in DPC, come le altre righe con la sigla DPC; solo la dematerializzata fuori regione lo è' + fonte
+          : conSigleMiste
+            ? 'Ricetta rossa cartacea di un\'altra regione con righe con la sigla "DPC" e righe senza: le righe con la sigla DPC non sono dispensabili in DPC (solo la dematerializzata fuori regione lo è); '
+              + (giorno === null
+                ? 'se la ricetta è redatta fino al 15/11/2026 non lo è nemmeno l\'enoxaparina (DPC con o senza sigla), dal 16/11 le righe senza sigla vanno valutate per il canale convenzionato'
+                : 'le righe senza sigla vanno valutate per il canale convenzionato') + fonte
+            : 'Ricetta rossa cartacea di un\'altra regione: non dispensabile in DPC, solo la dematerializzata fuori regione lo è' + fonte);
     }
   }
   return { canale, motivo, sostituzione, mista };

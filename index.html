@@ -1425,7 +1425,6 @@ async function analizza() {
   // Le righe della foto precedente valgono solo per "Correggi e riverifica": una
   // ricetta nuova inserita a mano non deve ereditare sigle e confezioni di un'altra.
   if (!correzioneInCorso) righeDaFoto = null;
-  correzioneInCorso = false;
   parts.push({ text: prompt.variabile });
   ultimiTempi = '';
   const t0 = performance.now();
@@ -1504,6 +1503,7 @@ async function analizza() {
     const datiRighe = righeDaUsare({ risultato: result, conFoto: images.length > 0, precedenti: righeDaFoto });
     if (images.length) righeDaFoto = datiRighe;
     result = { ...result, ...datiRighe };
+    correzioneInCorso = false; // solo ad analisi riuscita: se fallisce, il nuovo tentativo riusa le righe
     mostraRisultati(result);
     // Le foto non servono piu' una volta ottenuto l'esito: liberale subito
     // dalla memoria (su iOS l'accumulo di immagini blocca la PWA). "Correggi e
