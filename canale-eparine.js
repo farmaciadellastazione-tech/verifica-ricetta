@@ -71,18 +71,24 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
     : 'Prescritto il solo principio attivo: il farmacista può fornire un medicinale analogo (stesso dosaggio, forma e unità posologiche).';
 
   // Gemini (soprattutto i modelli di riserva) può rispondere "Presente", " ASSENTE "...
-  const sigla = String(siglaDpc || '').trim().toLowerCase();
+  // "misto"/"mixed": varianti viste dai modelli di riserva.
+  const grezzo = String(siglaDpc || '').trim().toLowerCase();
+  const sigla = /^mist|^mixed/.test(grezzo) ? 'mista' : grezzo;
+  const mista = sigla === 'mista';
   const giorno = parseDataRicetta(data);
   let canale, motivo;
   if (giorno === null) {
     canale = 'DA_VERIFICARE';
-    motivo = `Data di redazione non leggibile: controllala. Fino al 15/11/2026 → DPC; dal 16/11/2026 decide la sigla "DPC" sulla riga dell'enoxaparina (in coda o sotto la riga del farmaco, o nel campo note). Se la ricetta ha righe con la sigla e righe senza è mista: si eroga un solo canale, il farmaco più urgente per l'assistito (DGR 375/2024).`;
+    motivo = mista
+      ? `Data di redazione non leggibile: controllala. La ricetta risulta mista (righe con la sigla "DPC" e righe senza): si eroga un solo canale, il farmaco più urgente per l'assistito (DGR 375/2024, circ. FF.Lig 0047).`
+      : `Data di redazione non leggibile: controllala. Fino al 15/11/2026 → DPC; dal 16/11/2026 decide la sigla "DPC" sulla riga dell'enoxaparina (in coda o sotto la riga del farmaco, o nel campo note). Se la ricetta ha righe con la sigla e righe senza è mista: si eroga un solo canale, il farmaco più urgente per l'assistito (DGR 375/2024).`;
+  } else if (mista) {
+    // Prima del controllo sulla data: il divieto di doppio canale vale dal 2024.
+    canale = 'MISTA';
+    motivo = `Ricetta mista DPC + convenzionata (righe con la sigla "DPC" e righe senza): non si possono erogare i due canali sulla stessa ricetta (DGR 375/2024, circ. FF.Lig 0047). Si sceglie un solo canale: l'assistito indica il farmaco più urgente e si eroga solo quello; gli altri farmaci non si possono erogare con questa ricetta.`;
   } else if (giorno < DATA_NUOVE_REGOLE) {
     canale = 'DPC';
     motivo = 'Ricetta redatta fino al 15/11/2026: si eroga in DPC (entro i 30 giorni di validità), con o senza sigla.';
-  } else if (sigla === 'mista') {
-    canale = 'MISTA';
-    motivo = `Ricetta mista DPC + convenzionata (righe con la sigla "DPC" e righe senza): non si possono erogare i due canali sulla stessa ricetta (DGR 375/2024, circ. FF.Lig 0047). Si sceglie un solo canale: l'assistito indica il farmaco più urgente e si eroga solo quello; gli altri farmaci non si possono erogare con questa ricetta.`;
   } else if (sigla === 'presente') {
     canale = 'DPC';
     motivo = `Sigla "DPC" sulla riga dell'enoxaparina (profilassi TVP in chirurgia generale/ortopedica, A-PHT): ordine su GopenDPC.`;
@@ -93,11 +99,19 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
     canale = 'DA_VERIFICARE';
     motivo = `Canale non determinabile: la sigla non si legge oppure la riga dell'enoxaparina non compare nella foto. Cerca la sigla in coda o sotto la riga del farmaco e a destra delle prescrizioni (colonna NOTA del promemoria DEM, stampato o in PDF, o caselle della nota AIFA della ricetta rossa), oppure sulla ricetta a video. Sigla "DPC" sulla riga dell'enoxaparina → DPC; nessuna sigla → convenzionata; sigla solo su alcune righe → ricetta mista, si eroga un solo canale (DGR 375/2024). La scritta "contiene farmaci in DPC nella regione di prescrizione" non conta (circ. FF.Lig 0107).`;
   }
-  return { canale, motivo, sostituzione };
+  return { canale, motivo, sostituzione, mista };
+}
+
+// Azione urgente da mettere in cima alle azioni del risultato (anche in stampa)
+// quando la ricetta è mista; null negli altri casi.
+function azioneUrgenteEnox(esito) {
+  return esito && esito.mista
+    ? 'Ricetta mista DPC + convenzionata: non erogare sui due canali. L\'assistito sceglie il farmaco più urgente e si eroga solo quello (DGR 375/2024, circ. FF.Lig 0047).'
+    : null;
 }
 
 // ── Export per browser + Node ────────────────────────────────────────────
 
-const _exportsEparine = { canaleEnoxaparina, isEnoxaparina, parseDataRicetta };
+const _exportsEparine = { canaleEnoxaparina, isEnoxaparina, parseDataRicetta, azioneUrgenteEnox };
 Object.assign(globalThis, _exportsEparine);
 if (typeof module !== 'undefined' && module.exports) module.exports = _exportsEparine;

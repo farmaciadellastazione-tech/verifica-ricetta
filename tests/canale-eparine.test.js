@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canaleEnoxaparina, isEnoxaparina, parseDataRicetta } from '../canale-eparine.js';
+import { canaleEnoxaparina, isEnoxaparina, parseDataRicetta, azioneUrgenteEnox } from '../canale-eparine.js';
 
 // Regole: circ. FF.Lig 0100 del 23/10/2026 (+ nota Regione Liguria
 // Prot-2026-0524156) e FF.Lig 0105 del 13/11/2026.
@@ -163,6 +163,29 @@ describe('canaleEnoxaparina — decisione del canale', () => {
     expect(r.sostituzione).toMatch(/può fornire/i);
   });
 
+  // code review build 148: la DGR 375/2024 vale dal 2024, non solo dal 16/11/2026.
+  it('ricetta mista redatta prima del 16/11/2026 → MISTA (non DPC "con o senza sigla")', () => {
+    expect(canaleEnoxaparina({ ...base, data: '10/11/2026', siglaDpc: 'mista' }).canale).toBe('MISTA');
+  });
+
+  it('ricetta mista con data illeggibile: resta da verificare ma il messaggio dice che risulta mista', () => {
+    const r = canaleEnoxaparina({ ...base, data: '', siglaDpc: 'mista' });
+    expect(r.mista).toBe(true);
+    expect(r.motivo).toMatch(/risulta mista/i);
+  });
+
+  it('"misto" (variante del modello di riserva) → MISTA', () => {
+    expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'misto' }).canale).toBe('MISTA');
+  });
+
+  it('azioneUrgenteEnox: azione urgente solo per la ricetta mista', () => {
+    const mista = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'mista' });
+    expect(azioneUrgenteEnox(mista)).toMatch(/più urgente/i);
+    expect(azioneUrgenteEnox(mista)).toMatch(/DGR 375/);
+    expect(azioneUrgenteEnox(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'presente' }))).toBeNull();
+    expect(azioneUrgenteEnox(null)).toBeNull();
+  });
+
   it('enoxaparina tra più farmaci: basta che ci sia', () => {
     const r = canaleEnoxaparina({ ...base, farmaci: ['Tachipirina', 'Ghemaxan'], data: '20/11/2026', siglaDpc: 'assente' });
     expect(r.canale).toBe('CONVENZIONATA');
@@ -230,6 +253,34 @@ describe('caricamento nell\'app', () => {
     }
     expect(riga).toMatch(/prevalgono/i);
     expect(riga).toMatch(/Altrimenti \(nessuno dei casi a-b\)/);
+  });
+
+  // code review build 148: senza la riga dell'enoxaparina non si puo' dire "mista";
+  // se una sigla non si legge con sicurezza → non_visibile.
+  it('il prompt valuta "nessuna riga di enoxaparina" PRIMA della ricetta mista ed e\' prudente sulle sigle illeggibili', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    const iNessuna = riga.search(/nessuna riga di enoxaparina/i);
+    const iMista = riga.indexOf('RICETTA MISTA');
+    expect(iNessuna).toBeGreaterThan(-1);
+    expect(iMista).toBeGreaterThan(iNessuna);
+    expect(riga).toMatch(/sigla di tutte le righe[^.]*non_visibile/i);
+  });
+
+  it('il prompt non chiede a Gemini di duplicare l\'avviso ricetta mista quando c\'e\' l\'enoxaparina', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    expect(riga).toMatch(/NON aggiungere[^.]*ricetta mista/i);
+  });
+
+  it('l\'app mette l\'azione urgente della ricetta mista e il riquadro MISTA resta in stampa', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/azioneUrgenteEnox\(canaleEnox\)/);
+    expect(html).toMatch(/canaleEnox\.canale === 'MISTA' \? '' : 'print-hide'/);
+  });
+
+  it('lo stile MISTA non usa i colori del banner FOFI', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => /^\s*MISTA:\s*\{/.test(l));
+    expect(riga).toBeTruthy();
+    expect(riga).not.toMatch(/#FDECEA|#FFF0F0|#F7C1C1|#F1A9A0/i);
   });
 
   it('lo schema JSON del prompt ammette nota_dpc "mista" e il riquadro ha lo stile MISTA', () => {
