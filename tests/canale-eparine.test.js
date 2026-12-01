@@ -512,3 +512,11 @@ describe('schema e analisi fallita (code review build 156)', () => {
     expect(h.slice(iCatch, iCatch + 200)).toMatch(/correzioneInCorso = false;/);
   });
 });
+
+describe('collegamento nell\'app — controlli su farmaci specifici', () => {
+  it('index.html chiama controlliFarmaci con stato, data e data odierna; le sole informazioni non abbassano il verdetto', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/controlliFarmaci\(r, \{ tipo: tipoSelezionato, stato: statoRicetta, data: [^}]*oggi: new Date\(\) \}\)/);
+    expect(html).toMatch(/farmaciSistema\.filter\(c => c\.stato !== 'info'\)/);
+  });
+});

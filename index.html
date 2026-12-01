@@ -1544,7 +1544,11 @@ async function analizza() {
 function mostraRisultati(r) {
   // Controlli fissi del sistema sulle righe lette da Gemini (controlli-ricetta.js):
   // se segnalano qualcosa, l'intestazione non puo' restare "valida".
-  const ctrlSistema = controlliRicetta(r, { tipo: tipoSelezionato });
+  // Farmaci con regole proprie (Paxlovid, Rybelsus): le sole informazioni non
+  // abbassano il verdetto e non servono a "Correggi e riverifica".
+  const farmaciSistema = controlliFarmaci(r, { tipo: tipoSelezionato, stato: statoRicetta, data: document.getElementById('f-data').value || r.data_prescrizione, oggi: new Date() });
+  const ctrlSistema = [...controlliRicetta(r, { tipo: tipoSelezionato }), ...farmaciSistema.filter(c => c.stato !== 'info')];
+  const infoSistema = farmaciSistema.filter(c => c.stato === 'info');
   if (r.verdetto === 'VALIDA' && ctrlSistema.length) r = { ...r, verdetto: 'ATTENZIONE' };
   // "Correggi e riverifica" e il riepilogo leggono ultimoRisultato: anche i controlli del sistema.
   ultimoRisultato = { ...r, controlli: [...(r.controlli || []), ...ctrlSistema] };
@@ -1560,7 +1564,7 @@ function mostraRisultati(r) {
   const isPositive = r.verdetto === 'VALIDA' || r.verdetto === 'NON_NECESSARIA';
   const scoreColor = isPositive ? '#3B6D11' : r.punteggio >= 75 ? '#3B6D11' : r.punteggio >= 50 ? '#854F0B' : '#A32D2D';
 
-  const checks = [...(r.controlli||[]), ...ctrlSistema].map(c => {
+  const checks = [...(r.controlli||[]), ...ctrlSistema, ...infoSistema].map(c => {
     const stMap = { ok:'ok', errore:'err', attenzione:'warn', info:'info', fofi:'fofi' };
     const em = { ok:'✓', errore:'✗', attenzione:'!', info:'i', fofi:'🚨' };
     const st = stMap[c.stato] || 'info';
