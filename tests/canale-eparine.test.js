@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canaleEnoxaparina, isEnoxaparina, parseDataRicetta } from '../canale-eparine.js';
+import { canaleEnoxaparina, isEnoxaparina, parseDataRicetta, azioneUrgenteEnox } from '../canale-eparine.js';
 
 // Regole: circ. FF.Lig 0100 del 23/10/2026 (+ nota Regione Liguria
 // Prot-2026-0524156) e FF.Lig 0105 del 13/11/2026.
@@ -92,6 +92,56 @@ describe('canaleEnoxaparina — decisione del canale', () => {
     expect(r.motivo).toMatch(/contiene farmaci in DPC/i);
   });
 
+  it('data non leggibile: dice di cercare la sigla anche sotto la riga del farmaco, non solo nel campo note', () => {
+    const r = canaleEnoxaparina({ ...base, data: '', siglaDpc: 'non_visibile' });
+    expect(r.motivo).toMatch(/sotto la riga del farmaco/i);
+  });
+
+  it('ogni messaggio dice che conta solo la sigla della riga dell\'enoxaparina', () => {
+    for (const [data, siglaDpc] of [['', 'presente'], ['20/11/2026', 'assente'], ['20/11/2026', 'non_visibile']]) {
+      const r = canaleEnoxaparina({ ...base, data, siglaDpc });
+      expect(r.motivo).toMatch(/riga dell'enoxaparina/i);
+    }
+  });
+
+  it('sigla presente (dal 16/11): anche il messaggio DPC parla della riga dell\'enoxaparina', () => {
+    const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'presente' });
+    expect(r.canale).toBe('DPC');
+    expect(r.motivo).toMatch(/riga dell'enoxaparina/i);
+  });
+
+  // Requisito cambiato il 1/12/2026 (DGR Liguria 375/2024, circ. FF.Lig 0047): le
+  // righe con sigle diverse non sono un dubbio di lettura ma una ricetta mista.
+  it('non verificabile: il messaggio copre la riga assente dalla foto e non manda a decidere riga per riga', () => {
+    const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'non_visibile' });
+    expect(r.motivo).toMatch(/non compare nella foto/i);
+    expect(r.motivo).not.toMatch(/riga per riga/i);
+  });
+
+  // DGR Liguria 375/2024 (circ. FF.Lig 0047 del 30/04/2024): ricetta mista DPC +
+  // convenzionata non erogabile nel doppio canale: l'assistito sceglie il
+  // farmaco piu' urgente e si eroga solo quello.
+  it('ricetta mista (righe con e senza DPC) → MISTA: scegliere un solo canale', () => {
+    const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'mista' });
+    expect(r.canale).toBe('MISTA');
+    expect(r.motivo).toMatch(/un solo canale/i);
+    expect(r.motivo).toMatch(/non si possono erogare/i);
+    expect(r.motivo).toMatch(/più urgente/i);
+    expect(r.motivo).toMatch(/DGR 375/);
+  });
+
+  it('valore di Gemini con maiuscole o spazi: viene normalizzato', () => {
+    expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: ' Presente ' }).canale).toBe('DPC');
+    expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'ASSENTE' }).canale).toBe('CONVENZIONATA');
+    expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'Mista' }).canale).toBe('MISTA');
+  });
+
+  it('data non leggibile: il messaggio ricorda che DPC e convenzionata non si mescolano', () => {
+    const r = canaleEnoxaparina({ ...base, data: '', siglaDpc: 'mista' });
+    expect(r.canale).toBe('DA_VERIFICARE');
+    expect(r.motivo).toMatch(/un solo canale/i);
+  });
+
   it('sigla assente: il messaggio parla della sigla sulla ricetta, non solo del campo note', () => {
     const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'assente' });
     expect(r.motivo).toMatch(/sulla ricetta/i);
@@ -111,6 +161,63 @@ describe('canaleEnoxaparina — decisione del canale', () => {
   it('solo principio attivo → il farmacista può scegliere il medicinale', () => {
     const r = canaleEnoxaparina({ ...base, farmaci: ['Enoxaparina 4000 UI'], data: '20/11/2026', siglaDpc: 'presente' });
     expect(r.sostituzione).toMatch(/può fornire/i);
+  });
+
+  // code review build 149: fino al 15/11/2026 l'enoxaparina e' DPC con o senza
+  // sigla, quindi "mista" letta dalle sigle non prova la ricetta mista: da
+  // verificare (e' mista solo se gli altri farmaci sono in convenzionata).
+  it('sigle miste su ricetta redatta fino al 15/11/2026 → DA_VERIFICARE, mista solo se altri farmaci in convenzionata', () => {
+    const r = canaleEnoxaparina({ ...base, data: '10/11/2026', siglaDpc: 'mista' });
+    expect(r.canale).toBe('DA_VERIFICARE');
+    expect(r.motivo).toMatch(/convenzionata/i);
+    expect(r.motivo).toMatch(/DGR 375/);
+    expect(azioneUrgenteEnox(r)).toBeNull();
+  });
+
+  // code review build 150: con la data illeggibile la ricetta potrebbe essere di
+  // prima del 16/11 (sigle non decisive): niente azione urgente, messaggio condizionale.
+  it('sigle miste con data illeggibile: da verificare, niente azione urgente, dipende dalla data', () => {
+    const r = canaleEnoxaparina({ ...base, data: '', siglaDpc: 'mista' });
+    expect(r.canale).toBe('DA_VERIFICARE');
+    expect(r.mista).toBe(false);
+    expect(azioneUrgenteEnox(r)).toBeNull();
+    expect(r.motivo).toMatch(/dal 16\/11\/2026[^.]*mista/i);
+  });
+
+  it('risposte negate o dubbie di Gemini ("non mista", "non_visibile (mista?)") non diventano MISTA; "miste" sì', () => {
+    for (const v of ['non mista', 'non è mista', 'non_visibile (mista?)'])
+      expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: v }).canale).not.toBe('MISTA');
+    expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'miste' }).canale).toBe('MISTA');
+  });
+
+  it('DPC con sigla: il messaggio ricorda di controllare che gli altri farmaci non siano in convenzionata', () => {
+    const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'presente' });
+    expect(r.motivo).toMatch(/convenzionata[^.]*un solo canale/i);
+  });
+
+  it('"misto" (variante del modello di riserva) → MISTA', () => {
+    expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'misto' }).canale).toBe('MISTA');
+  });
+
+  it('varianti "ricetta mista" e "mista" tra virgolette → MISTA; "mistero" no', () => {
+    expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'ricetta mista' }).canale).toBe('MISTA');
+    expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: '"mista"' }).canale).toBe('MISTA');
+    expect(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'mistero' }).canale).toBe('DA_VERIFICARE');
+  });
+
+  it('azioneUrgenteEnox in modalità "già spedita": verifica di conformità, non istruzione al paziente', () => {
+    const mista = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'mista' });
+    const a = azioneUrgenteEnox(mista, 'gia-spedita');
+    expect(a).toMatch(/verificare/i);
+    expect(a).not.toMatch(/l'assistito sceglie/i);
+  });
+
+  it('azioneUrgenteEnox: azione urgente solo per la ricetta mista', () => {
+    const mista = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'mista' });
+    expect(azioneUrgenteEnox(mista)).toMatch(/più urgente/i);
+    expect(azioneUrgenteEnox(mista)).toMatch(/DGR 375/);
+    expect(azioneUrgenteEnox(canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'presente' }))).toBeNull();
+    expect(azioneUrgenteEnox(null)).toBeNull();
   });
 
   it('enoxaparina tra più farmaci: basta che ci sia', () => {
@@ -151,6 +258,94 @@ describe('caricamento nell\'app', () => {
     expect(riga).toMatch(/in coda alla riga del farmaco/i);
     expect(riga).toMatch(/a capo/i);
     expect(riga).toMatch(/INHIXA\*6SIR 4000UI 0\.4ML/);
+  });
+
+  // Requisito cambiato il 1/12/2026 (DGR 375/2024): un "DPC" su un altro farmaco o su
+  // una sola delle righe di enoxaparina rende la ricetta MISTA (prima: "non conta"
+  // / "non_visibile"). Resta "non_visibile" se la riga dell'enoxaparina non c'e'.
+  it('il prompt: sigla DPC su alcune righe e non su altre (anche di un altro farmaco) → "mista"', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    expect(riga).toMatch(/riga dell'enoxaparina/i);
+    expect(riga).toMatch(/altro farmaco[^.]*"mista"/i);
+    expect(riga).toMatch(/piu' righe di enoxaparina[^.]*"mista"/i);
+    expect(riga).not.toMatch(/un "DPC" di un altro farmaco non conta/i);
+  });
+
+  it('il prompt chiede "non_visibile" se nella foto non c\'e\' la riga dell\'enoxaparina', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    expect(riga).toMatch(/nessuna riga di enoxaparina[^.]*non_visibile/i);
+  });
+
+  it('il prompt mette i casi "mista" e "nessuna riga" PRIMA di presente/assente', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    const iPresente = riga.indexOf('-> "presente"');
+    expect(iPresente).toBeGreaterThan(-1);
+    for (const re of [/piu' righe di enoxaparina/i, /nessuna riga di enoxaparina/i]) {
+      const i = riga.search(re);
+      expect(i).toBeGreaterThan(-1);
+      expect(i).toBeLessThan(iPresente);
+    }
+    expect(riga).toMatch(/prevalgono/i);
+    expect(riga).toMatch(/Altrimenti \(nessuno dei casi a-b\)/);
+  });
+
+  // code review build 148: senza la riga dell'enoxaparina non si puo' dire "mista";
+  // se una sigla non si legge con sicurezza → non_visibile.
+  it('il prompt valuta "nessuna riga di enoxaparina" PRIMA della ricetta mista ed e\' prudente sulle sigle illeggibili', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    const iNessuna = riga.search(/nessuna riga di enoxaparina/i);
+    const iMista = riga.indexOf('RICETTA MISTA');
+    expect(iNessuna).toBeGreaterThan(-1);
+    expect(iMista).toBeGreaterThan(iNessuna);
+    expect(riga).toMatch(/sigla di tutte le righe[^.]*non_visibile/i);
+  });
+
+  // code review build 150: con l'enoxaparina il controllo di Gemini contraddiceva
+  // il riquadro (fino al 15/11) o lo duplicava: con l'enoxaparina lo fa l'app.
+  // (Il caso "scheda bianca su foto SSN" lo copre gia' il controllo di discordanza tipo.)
+  it('il prompt: con l\'enoxaparina il controllo ricetta mista lo fa il sistema, Gemini no', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    expect(riga).toMatch(/NON aggiungere[^.]*ricetta mista/i);
+    expect(riga).not.toMatch(/aggiungilo comunque/i);
+  });
+
+  it('il prompt chiede di leggere tutte le righe DENTRO il caso (b) ricetta mista, prima di "Altrimenti"', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    const iB = riga.indexOf('(b) RICETTA MISTA');
+    const iTutte = riga.search(/sigla di tutte le righe/i);
+    const iAltrimenti = riga.indexOf('Altrimenti (nessuno dei casi a-b)');
+    expect(iB).toBeGreaterThan(-1);
+    expect(iTutte).toBeGreaterThan(iB);
+    expect(iTutte).toBeLessThan(iAltrimenti);
+  });
+
+  it('il prompt: per "presente" basta la riga dell\'enoxaparina, anche se altre righe non si leggono', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    expect(riga).toMatch(/"presente" \(basta la riga dell'enoxaparina/i);
+  });
+
+  it('l\'app mette l\'azione urgente della ricetta mista e il riquadro resta in stampa se la ricetta e\' mista', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/azioneUrgenteEnox\(canaleEnox, statoRicetta\)/);
+    expect(html).toMatch(/canaleEnox\.mista \? '' : 'print-hide'/);
+  });
+
+  it('lo stile MISTA non usa i colori del banner FOFI', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => /^\s*MISTA:\s*\{/.test(l));
+    expect(riga).toBeTruthy();
+    expect(riga).not.toMatch(/#FDECEA|#FFF0F0|#F7C1C1|#F1A9A0/i);
+  });
+
+  it('lo schema JSON del prompt ammette nota_dpc "mista" e il riquadro ha lo stile MISTA', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/"nota_dpc": "presente" \| "assente" \| "mista" \| "non_visibile"/);
+    expect(html).toMatch(/MISTA:\s*\{/);
+  });
+
+  it('le regole SSN sulle note AIFA ammettono la sigla DPC anche in coda o sotto la riga', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    const regole = html.slice(html.indexOf('REGOLE OPERATIVE PER CONTROLLO NOTE AIFA'), html.indexOf('FARMACI CHE RICHIEDONO SPECIALISTA'));
+    expect(regole).toMatch(/"DPC"[^\n]*sotto la riga/);
   });
 
   it('il prompt ignora la scritta "contiene farmaci in DPC nella regione di prescrizione"', () => {

@@ -4,17 +4,25 @@
 // Regione Liguria Prot-2026-0524156 del 21/10/2026), FF.Lig 0105 del 13/11/2026 e
 // FF.Lig 0107 del 18/11/2026 (allegata la nota Regione Prot-2026-0573324).
 //   • Ricette SSN redatte fino al 15/11/2026 → DPC, entro i 30 gg di validità.
-//   • Dal 16/11/2026: sigla "DPC" sulla ricetta (indicazione A-PHT, profilassi
+//   • Dal 16/11/2026: sigla "DPC" sulla riga dell'enoxaparina (indicazione A-PHT, profilassi
 //     TVP in chirurgia generale/ortopedica) → DPC; nessuna sigla → convenzionata.
 //     La sigla può stare in coda o sotto la riga del farmaco oppure nel campo
 //     della nota AIFA (circ. 0107); la scritta stampata "contiene farmaci in DPC
 //     nella regione di prescrizione" non conta.
 //   • Biosimilari: il marchio prescritto non si sostituisce; con il solo principio
 //     attivo il farmacista può fornire un analogo.
+//   • Ricetta mista (righe con e senza sigla DPC): niente doppio canale, l'assistito
+//     sceglie il farmaco più urgente (DGR 375/2024, circ. FF.Lig 0047 del 30/04/2024).
+//     Dal 16/11/2026 la ricetta mista prevale su DPC/convenzionata; fino al 15/11
+//     le sigle non decidono il canale dell'enoxaparina, quindi sigle diverse
+//     danno "da verificare" (è mista solo se gli altri farmaci sono convenzionati).
 // Riguarda SOLO l'enoxaparina: le altre EBPM non sono citate dalle circolari.
 //
 // Logica pura, come fofi-match.js: caricata da index.html via <script src> e dai
 // test vitest via import. La decisione la prende questo codice, non Gemini.
+
+// Risposte di Gemini accettate come "mista" (dopo minuscole e senza virgolette).
+const VARIANTI_MISTA = new Set(['mista', 'misto', 'miste', 'misti', 'ricetta mista', 'mixed']);
 
 const DATA_NUOVE_REGOLE = 20261116; // yyyymmdd: dal 16/11/2026 conta la sigla DPC
 
@@ -52,8 +60,14 @@ function parseDataRicetta(s) {
 }
 
 // farmaci: nomi letti dalla foto e/o digitati; tipo: tipoSelezionato;
-// data: data di redazione; siglaDpc: 'presente' | 'assente' (campo note visibile
-// e senza sigla) | 'non_visibile'. Restituisce null se il riquadro non serve.
+// data: data di redazione; siglaDpc (da Gemini, normalizzato):
+//   'presente'     sigla "DPC" sulla riga dell'enoxaparina (e su tutte le righe);
+//   'assente'      riga dell'enoxaparina e suo campo note leggibili e nessuna sigla
+//                  sulla ricetta: un campo note vuoto da solo NON basta (circ. 0107);
+//   'mista'        sigla DPC su alcune righe e non su altre: ricetta mista, non
+//                  erogabile nel doppio canale (DGR 375/2024, circ. FF.Lig 0047);
+//   'non_visibile' (o altro) sigla illeggibile o riga dell'enoxaparina non in foto.
+// Restituisce null se il riquadro non serve.
 function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
   const enox = (Array.isArray(farmaci) ? farmaci : [farmaci]).filter(isEnoxaparina);
   if (!enox.length || tipo !== 'ssn') return null;
@@ -62,29 +76,57 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
     ? 'Marchio prescritto non sostituibile: è un biosimilare.'
     : 'Prescritto il solo principio attivo: il farmacista può fornire un medicinale analogo (stesso dosaggio, forma e unità posologiche).';
 
+  // Gemini (soprattutto i modelli di riserva) può rispondere "Presente", " ASSENTE "...
+  // Varianti dei modelli di riserva: SOLO un elenco chiuso, niente ricerche
+  // approssimate ("non mista" non deve diventare "mista").
+  const grezzo = String(siglaDpc || '').toLowerCase().replace(/["'«»]/g, '').trim();
+  const sigla = VARIANTI_MISTA.has(grezzo) ? 'mista' : grezzo;
   const giorno = parseDataRicetta(data);
+  // Ricetta mista certa solo con data certa dal 16/11/2026: fino al 15/11
+  // l'enoxaparina è DPC con o senza sigla, quindi le sigle diverse non la provano.
+  const mista = sigla === 'mista' && giorno !== null && giorno >= DATA_NUOVE_REGOLE;
   let canale, motivo;
   if (giorno === null) {
     canale = 'DA_VERIFICARE';
-    motivo = 'Data di redazione non leggibile: controllala. Fino al 15/11/2026 → DPC; dal 16/11/2026 decide la sigla "DPC" nel campo note.';
+    motivo = sigla === 'mista'
+      ? `Data di redazione non leggibile: controllala. Le righe hanno sigle "DPC" diverse: se la ricetta è redatta dal 16/11/2026 è mista e si eroga un solo canale, il farmaco più urgente per l'assistito (DGR 375/2024, circ. FF.Lig 0047); se è fino al 15/11 l'enoxaparina va in DPC e la ricetta è mista solo se gli altri farmaci sono in convenzionata.`
+      : `Data di redazione non leggibile: controllala. Fino al 15/11/2026 → DPC; dal 16/11/2026 decide la sigla "DPC" sulla riga dell'enoxaparina (in coda o sotto la riga del farmaco, o nel campo note). Se la ricetta ha righe con la sigla e righe senza è mista: si eroga un solo canale, il farmaco più urgente per l'assistito (DGR 375/2024).`;
   } else if (giorno < DATA_NUOVE_REGOLE) {
+    if (sigla === 'mista') {
+      canale = 'DA_VERIFICARE';
+      motivo = `Ricetta redatta fino al 15/11/2026: l'enoxaparina si eroga in DPC con o senza sigla. La sigla "DPC" compare solo su alcune righe: se gli altri farmaci sono in convenzionata (non nell'Elenco A DPC) la ricetta è mista e si eroga un solo canale, il farmaco più urgente per l'assistito (DGR 375/2024, circ. FF.Lig 0047); se sono tutti in DPC si erogano insieme.`;
+    } else {
+      canale = 'DPC';
+      motivo = 'Ricetta redatta fino al 15/11/2026: si eroga in DPC (entro i 30 giorni di validità), con o senza sigla.';
+    }
+  } else if (mista) {
+    canale = 'MISTA';
+    motivo = `Ricetta mista DPC + convenzionata (righe con la sigla "DPC" e righe senza): non si possono erogare i due canali sulla stessa ricetta (DGR 375/2024, circ. FF.Lig 0047). Si sceglie un solo canale: l'assistito indica il farmaco più urgente e si eroga solo quello; gli altri farmaci non si possono erogare con questa ricetta.`;
+  } else if (sigla === 'presente') {
     canale = 'DPC';
-    motivo = 'Ricetta redatta fino al 15/11/2026: si eroga in DPC (entro i 30 giorni di validità), con o senza sigla.';
-  } else if (siglaDpc === 'presente') {
-    canale = 'DPC';
-    motivo = 'Sigla "DPC" sulla ricetta (profilassi TVP in chirurgia generale/ortopedica, A-PHT): ordine su GopenDPC.';
-  } else if (siglaDpc === 'assente') {
+    motivo = `Sigla "DPC" sulla riga dell'enoxaparina (profilassi TVP in chirurgia generale/ortopedica, A-PHT): ordine su GopenDPC. Se sulla ricetta ci sono anche farmaci in convenzionata la ricetta è mista: si eroga un solo canale (DGR 375/2024).`;
+  } else if (sigla === 'assente') {
     canale = 'CONVENZIONATA';
-    motivo = 'Nessuna sigla "DPC" sulla ricetta (né accanto o sotto il farmaco né nel campo note): canale convenzionato, farmaco dal grossista e ticket regionale.';
+    motivo = `Nessuna sigla "DPC" sulla ricetta: né sulla riga dell'enoxaparina (in coda, sotto o nel campo note) né sulle altre righe. Canale convenzionato, farmaco dal grossista e ticket regionale.`;
   } else {
     canale = 'DA_VERIFICARE';
-    motivo = 'Sigla "DPC" non verificabile dalla foto: cercala in coda o sotto la riga del farmaco e a destra delle prescrizioni (colonna NOTA del promemoria DEM, stampato o in PDF, o caselle della nota AIFA della ricetta rossa), oppure sulla ricetta a video. Sigla "DPC" → DPC; nessuna sigla → convenzionata. La scritta "contiene farmaci in DPC nella regione di prescrizione" non conta (circ. FF.Lig 0107).';
+    motivo = `Canale non determinabile: la sigla non si legge oppure la riga dell'enoxaparina non compare nella foto. Cerca la sigla in coda o sotto la riga del farmaco e a destra delle prescrizioni (colonna NOTA del promemoria DEM, stampato o in PDF, o caselle della nota AIFA della ricetta rossa), oppure sulla ricetta a video. Sigla "DPC" sulla riga dell'enoxaparina → DPC; nessuna sigla → convenzionata; sigla solo su alcune righe → ricetta mista, si eroga un solo canale (DGR 375/2024). La scritta "contiene farmaci in DPC nella regione di prescrizione" non conta (circ. FF.Lig 0107).`;
   }
-  return { canale, motivo, sostituzione };
+  return { canale, motivo, sostituzione, mista };
+}
+
+// Azione urgente da mettere in cima alle azioni del risultato (anche in stampa)
+// quando la ricetta è mista; null negli altri casi. stato = statoRicetta: per una
+// ricetta già spedita diventa una verifica di conformità.
+function azioneUrgenteEnox(esito, stato) {
+  if (!esito || !esito.mista) return null;
+  return stato === 'gia-spedita'
+    ? 'Ricetta mista DPC + convenzionata: verificare che non sia stata erogata sui due canali; doveva essere erogato un solo farmaco, il più urgente (DGR 375/2024, circ. FF.Lig 0047).'
+    : 'Ricetta mista DPC + convenzionata: non erogare sui due canali. L\'assistito sceglie il farmaco più urgente e si eroga solo quello (DGR 375/2024, circ. FF.Lig 0047).';
 }
 
 // ── Export per browser + Node ────────────────────────────────────────────
 
-const _exportsEparine = { canaleEnoxaparina, isEnoxaparina, parseDataRicetta };
+const _exportsEparine = { canaleEnoxaparina, isEnoxaparina, parseDataRicetta, azioneUrgenteEnox };
 Object.assign(globalThis, _exportsEparine);
 if (typeof module !== 'undefined' && module.exports) module.exports = _exportsEparine;
