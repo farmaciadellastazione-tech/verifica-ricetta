@@ -67,8 +67,11 @@ function parseDataRicetta(s) {
 //   'mista'        sigla DPC su alcune righe e non su altre: ricetta mista, non
 //                  erogabile nel doppio canale (DGR 375/2024, circ. FF.Lig 0047);
 //   'non_visibile' (o altro) sigla illeggibile o riga dell'enoxaparina non in foto.
+// formato/regione (campo "ricetta" letto da Gemini): un esito DPC su ricetta SASN
+// diventa convenzionata, su rossa di altra regione "da verificare" (Disciplinare
+// DPC 2023, Delibera ALiSa 130/2023, punto E.11).
 // Restituisce null se il riquadro non serve.
-function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
+function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc, formato, regione } = {}) {
   const enox = (Array.isArray(farmaci) ? farmaci : [farmaci]).filter(isEnoxaparina);
   if (!enox.length || tipo !== 'ssn') return null;
 
@@ -84,7 +87,7 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
   const giorno = parseDataRicetta(data);
   // Ricetta mista certa solo con data certa dal 16/11/2026: fino al 15/11
   // l'enoxaparina è DPC con o senza sigla, quindi le sigle diverse non la provano.
-  const mista = sigla === 'mista' && giorno !== null && giorno >= DATA_NUOVE_REGOLE;
+  let mista = sigla === 'mista' && giorno !== null && giorno >= DATA_NUOVE_REGOLE;
   let canale, motivo;
   if (giorno === null) {
     canale = 'DA_VERIFICARE';
@@ -111,6 +114,32 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
   } else {
     canale = 'DA_VERIFICARE';
     motivo = `Canale non determinabile: la sigla non si legge oppure la riga dell'enoxaparina non compare nella foto. Cerca la sigla in coda o sotto la riga del farmaco e a destra delle prescrizioni (colonna NOTA del promemoria DEM, stampato o in PDF, o caselle della nota AIFA della ricetta rossa), oppure sulla ricetta a video. Sigla "DPC" sulla riga dell'enoxaparina → DPC; nessuna sigla → convenzionata; sigla solo su alcune righe → ricetta mista, si eroga un solo canale (DGR 375/2024). La scritta "contiene farmaci in DPC nella regione di prescrizione" non conta (circ. FF.Lig 0107).`;
+  }
+  // Il formato vale anche per la ricetta mista: su SASN non c'e' DPC (tutto in
+  // convenzionata), su rossa di altra regione la parte DPC non e' dispensabile.
+  if (canale === 'DPC' || canale === 'MISTA' || sigla === 'mista') {
+    const f = String(formato || '').toLowerCase().trim();
+    if (f === 'sasn') {
+      mista = false;
+      canale = 'CONVENZIONATA';
+      motivo = (giorno === null ? 'Data di redazione non leggibile: controllala. ' : '')
+        + 'Ricetta SASN (personale navigante): i farmaci DPC si erogano in regime convenzionato, non in DPC (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).';
+    } else if (f === 'rossa' && String(regione || '').toLowerCase().trim() === 'altra') {
+      const conSigleMiste = sigla === 'mista';
+      mista = false;
+      canale = 'DA_VERIFICARE';
+      const fonte = ' (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).';
+      const prima = giorno !== null && giorno < DATA_NUOVE_REGOLE;
+      motivo = (giorno === null ? 'Data di redazione non leggibile: controllala. ' : '') + (
+        conSigleMiste && prima
+          ? 'Ricetta rossa cartacea di un\'altra regione redatta fino al 15/11/2026: l\'enoxaparina è DPC con o senza sigla, quindi non è dispensabile in DPC, come le altre righe con la sigla DPC; solo la dematerializzata fuori regione lo è' + fonte
+          : conSigleMiste
+            ? 'Ricetta rossa cartacea di un\'altra regione con righe con la sigla "DPC" e righe senza: le righe con la sigla DPC non sono dispensabili in DPC (solo la dematerializzata fuori regione lo è); '
+              + (giorno === null
+                ? 'se la ricetta è redatta fino al 15/11/2026 non lo è nemmeno l\'enoxaparina (DPC con o senza sigla), dal 16/11 le righe senza sigla vanno valutate per il canale convenzionato'
+                : 'le righe senza sigla vanno valutate per il canale convenzionato') + fonte
+            : 'Ricetta rossa cartacea di un\'altra regione: non dispensabile in DPC, solo la dematerializzata fuori regione lo è' + fonte);
+    }
   }
   return { canale, motivo, sostituzione, mista };
 }
