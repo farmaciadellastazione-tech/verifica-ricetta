@@ -1503,7 +1503,7 @@ async function analizza() {
     const datiRighe = righeDaUsare({ risultato: result, conFoto: images.length > 0, precedenti: righeDaFoto });
     if (images.length) righeDaFoto = datiRighe;
     result = { ...result, ...datiRighe };
-    correzioneInCorso = false; // solo ad analisi riuscita: se fallisce, il nuovo tentativo riusa le righe
+    correzioneInCorso = false; // azzerato a fine analisi riuscita e anche in caso di errore (vedi catch)
     mostraRisultati(result);
     // Le foto non servono piu' una volta ottenuto l'esito: liberale subito
     // dalla memoria (su iOS l'accumulo di immagini blocca la PWA). "Correggi e
