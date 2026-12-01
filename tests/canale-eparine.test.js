@@ -289,7 +289,7 @@ describe('caricamento nell\'app', () => {
 
   it('l\'app ricava la sigla DPC dalle righe e carica controlli-ricetta.js (anche in cache)', () => {
     const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
-    expect(html).toMatch(/siglaDpc: siglaDpcDaRighe\(r\.righe\)/);
+    expect(html).toMatch(/siglaDpc: siglaDpcDaRighe\(r\.righe[,)]/);
     const iEnox = html.indexOf('<script src="canale-eparine.js"></script>');
     const iCtrl = html.indexOf('<script src="controlli-ricetta.js"></script>');
     expect(iCtrl).toBeGreaterThan(iEnox);
@@ -360,5 +360,55 @@ describe('caricamento nell\'app', () => {
     expect(riga).toMatch(/QTA/);
     expect(riga).toMatch(/"---"/);
     expect(riga).toMatch(/# # #/);
+  });
+});
+
+// code review build 152: il riquadro non deve dire "DPC" quando il formato lo esclude
+// (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).
+describe('canaleEnoxaparina — formato della ricetta', () => {
+  const base = { tipo: 'ssn', farmaci: ['Inhixa 4000 UI'], data: '20/11/2026', siglaDpc: 'presente' };
+
+  it('sigla DPC su ricetta SASN → CONVENZIONATA', () => {
+    const r = canaleEnoxaparina({ ...base, formato: 'sasn' });
+    expect(r.canale).toBe('CONVENZIONATA');
+    expect(r.motivo).toMatch(/SASN/);
+  });
+
+  it('sigla DPC su rossa di altra regione → DA_VERIFICARE: non dispensabile in DPC', () => {
+    const r = canaleEnoxaparina({ ...base, formato: 'rossa', regione: 'altra' });
+    expect(r.canale).toBe('DA_VERIFICARE');
+    expect(r.motivo).toMatch(/altra regione/i);
+    expect(r.motivo).toMatch(/E\.11/);
+  });
+
+  it('anche le ricette fino al 15/11 (DPC per data) seguono il formato', () => {
+    expect(canaleEnoxaparina({ ...base, data: '10/11/2026', formato: 'sasn' }).canale).toBe('CONVENZIONATA');
+  });
+
+  it('dematerializzata di altra regione o rossa ligure → DPC invariato', () => {
+    expect(canaleEnoxaparina({ ...base, formato: 'dematerializzata', regione: 'altra' }).canale).toBe('DPC');
+    expect(canaleEnoxaparina({ ...base, formato: 'rossa', regione: 'liguria' }).canale).toBe('DPC');
+  });
+});
+
+describe('collegamento nell\'app (code review build 152)', () => {
+  const html = () => readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+
+  it('senza foto le righe vengono svuotate dal codice (niente righe ricavate dal modulo)', () => {
+    expect(html()).toMatch(/if \(!images\.length\) result = \{ \.\.\.result, righe: \[\] \};/);
+  });
+
+  it('la completezza delle righe e formato/regione arrivano alle funzioni del sistema', () => {
+    expect(html()).toMatch(/siglaDpcDaRighe\(r\.righe, \{ complete: r\.ricetta\?\.righe_complete === true \}\)/);
+    expect(html()).toMatch(/formato: r\.ricetta\?\.formato,\s*regione: r\.ricetta\?\.regione/);
+  });
+
+  it('lo schema chiede se tutte le righe sono nella foto e chiarisce confezioni vs unita\' per confezione', () => {
+    expect(html()).toMatch(/"righe_complete": true \| false/);
+    expect(html()).toMatch(/NON sono confezioni le unita'/);
+  });
+
+  it('ultimoRisultato contiene anche i controlli del sistema (per "Correggi e riverifica")', () => {
+    expect(html()).toMatch(/ultimoRisultato = \{ \.\.\.r, controlli: \[\.\.\.\(r\.controlli \|\| \[\]\), \.\.\.ctrlSistema\] \}/);
   });
 });

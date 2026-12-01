@@ -67,8 +67,11 @@ function parseDataRicetta(s) {
 //   'mista'        sigla DPC su alcune righe e non su altre: ricetta mista, non
 //                  erogabile nel doppio canale (DGR 375/2024, circ. FF.Lig 0047);
 //   'non_visibile' (o altro) sigla illeggibile o riga dell'enoxaparina non in foto.
+// formato/regione (campo "ricetta" letto da Gemini): un esito DPC su ricetta SASN
+// diventa convenzionata, su rossa di altra regione "da verificare" (Disciplinare
+// DPC 2023, Delibera ALiSa 130/2023, punto E.11).
 // Restituisce null se il riquadro non serve.
-function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
+function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc, formato, regione } = {}) {
   const enox = (Array.isArray(farmaci) ? farmaci : [farmaci]).filter(isEnoxaparina);
   if (!enox.length || tipo !== 'ssn') return null;
 
@@ -111,6 +114,16 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
   } else {
     canale = 'DA_VERIFICARE';
     motivo = `Canale non determinabile: la sigla non si legge oppure la riga dell'enoxaparina non compare nella foto. Cerca la sigla in coda o sotto la riga del farmaco e a destra delle prescrizioni (colonna NOTA del promemoria DEM, stampato o in PDF, o caselle della nota AIFA della ricetta rossa), oppure sulla ricetta a video. Sigla "DPC" sulla riga dell'enoxaparina → DPC; nessuna sigla → convenzionata; sigla solo su alcune righe → ricetta mista, si eroga un solo canale (DGR 375/2024). La scritta "contiene farmaci in DPC nella regione di prescrizione" non conta (circ. FF.Lig 0107).`;
+  }
+  if (canale === 'DPC') {
+    const f = String(formato || '').toLowerCase().trim();
+    if (f === 'sasn') {
+      canale = 'CONVENZIONATA';
+      motivo = 'Ricetta SASN (personale navigante): i farmaci DPC si erogano in regime convenzionato, non in DPC (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).';
+    } else if (f === 'rossa' && String(regione || '').toLowerCase().trim() === 'altra') {
+      canale = 'DA_VERIFICARE';
+      motivo = 'Ricetta rossa cartacea di un\'altra regione: non dispensabile in DPC, solo la dematerializzata fuori regione lo è (Disciplinare DPC 2023, Delibera ALiSa 130/2023, punto E.11).';
+    }
   }
   return { canale, motivo, sostituzione, mista };
 }

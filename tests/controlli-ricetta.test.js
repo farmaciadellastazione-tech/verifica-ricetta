@@ -174,3 +174,38 @@ describe('controlliRicetta — insieme dei controlli per il risultato', () => {
     expect(controlliRicetta(null, { tipo: 'ssn' })).toEqual([]);
   });
 });
+
+// code review build 152: foto tagliata, esenzioni non per patologia.
+describe('siglaDpcDaRighe — "assente" solo se tutte le righe sono nella foto', () => {
+  it('righe non complete (zona tagliata) e nessuna sigla → non_visibile, non assente', () => {
+    expect(siglaDpcDaRighe([riga('Inhixa', 'no')], { complete: false })).toBe('non_visibile');
+  });
+
+  it('righe complete e nessuna sigla → assente', () => {
+    expect(siglaDpcDaRighe([riga('Inhixa', 'no')], { complete: true })).toBe('assente');
+  });
+
+  it('mista e presente non dipendono dalla completezza', () => {
+    expect(siglaDpcDaRighe([riga('Inhixa', 'si'), riga('Pantorc', 'no')], { complete: false })).toBe('mista');
+    expect(siglaDpcDaRighe([riga('Inhixa', 'si')], { complete: false })).toBe('presente');
+  });
+});
+
+describe('controlliConfezioni — solo le esenzioni per patologia alzano il limite a 3', () => {
+  const tre = [riga('A', 'no', { confezioni: 3 })];
+  it('esenzioni per reddito (E01-E04) → limite 2', () => {
+    for (const es of ['E01', 'E02', 'e04']) expect(controlliConfezioni({ righe: tre, esenzione: es })).toHaveLength(1);
+  });
+
+  it('"non esente" scritto in vari modi → limite 2', () => {
+    for (const es of ['N', 'NO', 'NON ESENTE', '-', '---', 'nessuna']) expect(controlliConfezioni({ righe: tre, esenzione: es })).toHaveLength(1);
+  });
+
+  it('"TDL 01" con lo spazio vale come TDL01', () => {
+    expect(controlliConfezioni({ righe: [riga('Oxycontin', 'no', { confezioni: 6 })], esenzione: 'TDL 01' })).toEqual([]);
+  });
+
+  it('codici di patologia o malattia rara → limite 3', () => {
+    for (const es of ['013', '048', 'RDG010', '0A02']) expect(controlliConfezioni({ righe: tre, esenzione: es })).toEqual([]);
+  });
+});

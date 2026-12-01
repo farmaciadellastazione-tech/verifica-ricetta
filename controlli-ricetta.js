@@ -48,7 +48,10 @@ function _confezioni(v) {
 
 // Sigla DPC dell'enoxaparina: 'presente' | 'assente' | 'mista' | 'non_visibile'
 // (gli stessi valori che canaleEnoxaparina si aspetta).
-function siglaDpcDaRighe(righe) {
+// complete: true se Gemini dichiara che tutte le righe di prescrizione sono nella
+// foto e leggibili ("righe_complete"); senza, una riga tagliata con la sigla
+// sfuggirebbe e "assente" sarebbe sbagliato. index.html passa false se manca.
+function siglaDpcDaRighe(righe, { complete = true } = {}) {
   const rr = _righe(righe);
   const enox = rr.filter(r => _isEnox(r.farmaco));
   if (!enox.length) return 'non_visibile'; // riga dell'enoxaparina non letta
@@ -57,11 +60,21 @@ function siglaDpcDaRighe(righe) {
   if (tutte.includes('si') && tutte.includes('no')) return 'mista';
   const sigleEnox = enox.map(r => _siNo(r.dpc));
   if (sigleEnox.every(s => s === 'si')) return 'presente'; // basta la riga dell'enoxaparina
-  if (tutte.every(s => s === 'no')) return 'assente';     // serve leggere tutte le righe
+  if (complete === true && tutte.every(s => s === 'no')) return 'assente'; // serve leggere tutte le righe
   return 'non_visibile';
 }
 
-const FONTE_CONFEZIONI = 'circ. FF.Lig 0079/2026, Nota Regione Liguria 0403432/2026';
+// Codice di esenzione che alza il limite di confezioni: '' se assente, "non
+// esente" o per reddito (E01-E0x: non e' un'esenzione per patologia), 'TDL01' per
+// gli oppiacei della terapia del dolore, altrimenti il codice (patologia/rara).
+const _NON_ESENTE = new Set(['', 'N', 'NO', 'NONESENTE', 'NESSUNA', 'NESSUNO', '-', '--', '---']);
+function _esenzione(v) {
+  const t = String(v == null ? '' : v).toUpperCase().replace(/["'\s]/g, '');
+  if (_NON_ESENTE.has(t) || /^E\d{2}$/.test(t)) return '';
+  return t;
+}
+
+const FONTE_CONFEZIONI ='circ. FF.Lig 0079/2026, Nota Regione Liguria 0403432/2026';
 
 // Confezioni per ricetta SSN. Sempre "attenzione": le eccezioni fino a 6
 // (antibiotici monodose, fleboclisi, interferone) il codice non le riconosce.
@@ -71,7 +84,7 @@ function controlliConfezioni({ righe, esenzione } = {}) {
   const pezzi = rr.map(r => _confezioni(r.confezioni));
   if (pezzi.some(p => p === null)) return []; // una riga illeggibile: nessuna conclusione
   const totale = pezzi.reduce((a, b) => a + b, 0);
-  const es = String(esenzione || '').trim().toUpperCase();
+  const es = _esenzione(esenzione);
   const limite = es === 'TDL01' ? 6 : es ? 3 : 2;
   if (totale <= limite) return [];
   const regola = es === 'TDL01'

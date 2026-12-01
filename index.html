@@ -1387,12 +1387,12 @@ Rispondi SOLO con JSON valido, senza testo prima o dopo:
   "righe": [
     { "farmaco": "nome come scritto sulla riga", "confezioni": numero di confezioni prescritte su quella riga oppure null se non leggibile, "dpc": "si" | "no" | "illeggibile", "non_sostituibile": "si" | "no" | "illeggibile", "motivazione_ns": "1" | "2" | "3" | "4" | "" }
   ],
-  "ricetta": { "formato": "rossa" | "dematerializzata" | "sasn" | "ricalco" | "bianca", "regione": "liguria" | "altra" | "non_leggibile", "esenzione": "codice di esenzione scritto sulla ricetta (es. 013, 048, TDL01) oppure stringa vuota" }
+  "ricetta": { "formato": "rossa" | "dematerializzata" | "sasn" | "ricalco" | "bianca", "regione": "liguria" | "altra" | "non_leggibile", "righe_complete": true | false, "esenzione": "codice di esenzione scritto sulla ricetta (es. 013, 048, TDL01) oppure stringa vuota" }
 }
 
 CAMPI "righe" E "ricetta" (li usa il sistema per controlli fissi, riportali con cura anche se la foto e' parziale):
-- "righe": una voce per OGNI riga di prescrizione (nella ricetta rossa fino a 2-3 righe, nel promemoria dematerializzato una riga per farmaco della tabella). "confezioni": il numero di pezzi prescritti su quella riga (colonna QTA del promemoria, cifra accanto al farmaco sulla rossa); null se non leggibile. "dpc": vedi la regola ENOXAPARINA nelle CASISTICHE PARTICOLARI (sigla in coda alla riga, sotto la riga o nel campo NOTA). "non_sostituibile": "si" se accanto al farmaco c'e' la clausola "non sostituibile" (anche "NS" o la casella di non sostituibilita' barrata), "no" se assente; "motivazione_ns": il codice 1-4 della motivazione sintetica se indicato, altrimenti "".
-- "ricetta": "formato" = "rossa" (modulo SSN cartaceo rosso), "dematerializzata" (promemoria con NRE o NRBE), "sasn" (modulo o promemoria SASN), "ricalco" (ricettario ministeriale a ricalco), "bianca" (bianca cartacea). "regione": per la rossa, "liguria" se emessa in Liguria (codice regione o ASL liguri sul modulo), "altra" se di un'altra regione, "non_leggibile" se non si capisce; per gli altri formati "non_leggibile". "esenzione": il codice di esenzione scritto sulla ricetta, stringa vuota se assente.
+- "righe": una voce per OGNI riga di prescrizione VISTA NELLA FOTO (nella ricetta rossa fino a 2-3 righe, nel promemoria dematerializzato una riga per farmaco della tabella). Senza foto, o se nella foto non ci sono righe di prescrizione, "righe": [] (NON ricavarle dai dati del modulo). "confezioni": il numero di CONFEZIONI prescritte su quella riga (colonna QTA del promemoria, numero di confezioni accanto al farmaco sulla rossa); null se non leggibile. NON sono confezioni le unita' contenute nella confezione (es. "6 UNITA", "*6SIR", "28 CPR", "10 FL"): per "INHIXA*6SIR 4000UI" con QTA 1 le confezioni sono 1. "dpc": vedi la regola ENOXAPARINA nelle CASISTICHE PARTICOLARI (sigla in coda alla riga, sotto la riga o nel campo NOTA). "non_sostituibile": "si" se accanto al farmaco c'e' la clausola "non sostituibile" (anche "NS" o la casella di non sostituibilita' barrata), "no" se assente; "motivazione_ns": il codice 1-4 della motivazione sintetica se indicato, altrimenti "".
+- "ricetta": "formato" = "rossa" (modulo SSN cartaceo rosso), "dematerializzata" (promemoria con NRE o NRBE), "sasn" (modulo o promemoria SASN), "ricalco" (ricettario ministeriale a ricalco), "bianca" (bianca cartacea). "regione": per la rossa, "liguria" se emessa in Liguria (codice regione o ASL liguri sul modulo), "altra" se di un'altra regione, "non_leggibile" se non si capisce; per gli altri formati "non_leggibile". "esenzione": il codice di esenzione scritto sulla ricetta, stringa vuota se assente o se e' barrata la casella "N" (non esente). "righe_complete": true SOLO se l'intera zona delle prescrizioni e' nella foto e la sigla e il campo note di ogni riga si leggono; false se la foto e' tagliata, sfocata o coperta anche solo in parte, o se non c'e' foto.
 - Il numero di confezioni per ricetta (limite 2, 3 con esenzione, 6 in casi particolari) lo controlla il sistema sul campo "righe": NON aggiungere tu controlli sul numero di confezioni.
 
 REGOLE VERDETTO TRASVERSALI:
@@ -1493,6 +1493,9 @@ async function analizza() {
     }
     cercaFOFI();
     result = integraFOFI(result, { voci: fofiHits, totale: fofiTotale });
+    // Senza foto nessuno ha visto la ricetta: le righe (sigla DPC, confezioni)
+    // non devono venire dai campi del modulo, qualunque cosa risponda Gemini.
+    if (!images.length) result = { ...result, righe: [] };
     mostraRisultati(result);
     // Le foto non servono piu' una volta ottenuto l'esito: liberale subito
     // dalla memoria (su iOS l'accumulo di immagini blocca la PWA). "Correggi e
@@ -1528,11 +1531,12 @@ async function analizza() {
 }
 
 function mostraRisultati(r) {
-  ultimoRisultato = r;
   // Controlli fissi del sistema sulle righe lette da Gemini (controlli-ricetta.js):
   // se segnalano qualcosa, l'intestazione non puo' restare "valida".
   const ctrlSistema = controlliRicetta(r, { tipo: tipoSelezionato });
   if (r.verdetto === 'VALIDA' && ctrlSistema.length) r = { ...r, verdetto: 'ATTENZIONE' };
+  // "Correggi e riverifica" e il riepilogo leggono ultimoRisultato: anche i controlli del sistema.
+  ultimoRisultato = { ...r, controlli: [...(r.controlli || []), ...ctrlSistema] };
   const isSospetta = r.verdetto === 'SOSPETTA_FALSA';
   const cls = { VALIDA:'valida', NON_VALIDA:'non-valida', ATTENZIONE:'attenzione', SOSPETTA_FALSA:'sospetta', NON_NECESSARIA:'non-necessaria' }[r.verdetto] || 'attenzione';
   const emoji = { VALIDA:'✅', NON_VALIDA:'❌', ATTENZIONE:'⚠️', SOSPETTA_FALSA:'🚨', NON_NECESSARIA:'🌿' }[r.verdetto] || '⚠️';
@@ -1562,7 +1566,9 @@ function mostraRisultati(r) {
     farmaci: [document.getElementById('f-farmaco').value, ...(Array.isArray(r.farmaci) ? r.farmaci : [])],
     tipo: tipoSelezionato,
     data: document.getElementById('f-data').value || r.data_prescrizione,
-    siglaDpc: siglaDpcDaRighe(r.righe),
+    siglaDpc: siglaDpcDaRighe(r.righe, { complete: r.ricetta?.righe_complete === true }),
+    formato: r.ricetta?.formato,
+    regione: r.ricetta?.regione,
   });
   const urgenti = [azioneUrgenteEnox(canaleEnox, statoRicetta), ...(r.azioni_urgenti||[])].filter(Boolean);
   const normali = (r.azioni_richieste||[]).filter(Boolean);
