@@ -97,6 +97,13 @@ describe('canaleEnoxaparina — decisione del canale', () => {
     expect(r.motivo).toMatch(/sotto la riga del farmaco/i);
   });
 
+  it('ogni messaggio dice che conta solo la sigla della riga dell\'enoxaparina', () => {
+    for (const [data, siglaDpc] of [['', 'presente'], ['20/11/2026', 'assente'], ['20/11/2026', 'non_visibile']]) {
+      const r = canaleEnoxaparina({ ...base, data, siglaDpc });
+      expect(r.motivo).toMatch(/riga dell'enoxaparina/i);
+    }
+  });
+
   it('sigla assente: il messaggio parla della sigla sulla ricetta, non solo del campo note', () => {
     const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'assente' });
     expect(r.motivo).toMatch(/sulla ricetta/i);
@@ -164,6 +171,19 @@ describe('caricamento nell\'app', () => {
     const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
     expect(riga).toMatch(/riga dell'enoxaparina/i);
     expect(riga).toMatch(/altro farmaco/i);
+  });
+
+  // code review 1/12/2026 (build 145): nota_dpc e' un solo valore per la ricetta.
+  it('il prompt chiede "non_visibile" se le righe di enoxaparina non concordano o se nella foto non c\'e\' la riga', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    expect(riga).toMatch(/piu' righe di enoxaparina[^.]*non_visibile/i);
+    expect(riga).toMatch(/nessuna riga di enoxaparina[^.]*non_visibile/i);
+  });
+
+  it('le regole SSN sulle note AIFA ammettono la sigla DPC anche in coda o sotto la riga', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    const regole = html.slice(html.indexOf('REGOLE OPERATIVE PER CONTROLLO NOTE AIFA'), html.indexOf('FARMACI CHE RICHIEDONO SPECIALISTA'));
+    expect(regole).toMatch(/"DPC"[^\n]*sotto la riga/);
   });
 
   it('il prompt ignora la scritta "contiene farmaci in DPC nella regione di prescrizione"', () => {
