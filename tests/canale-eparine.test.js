@@ -92,6 +92,11 @@ describe('canaleEnoxaparina — decisione del canale', () => {
     expect(r.motivo).toMatch(/contiene farmaci in DPC/i);
   });
 
+  it('data non leggibile: dice di cercare la sigla anche sotto la riga del farmaco, non solo nel campo note', () => {
+    const r = canaleEnoxaparina({ ...base, data: '', siglaDpc: 'non_visibile' });
+    expect(r.motivo).toMatch(/sotto la riga del farmaco/i);
+  });
+
   it('sigla assente: il messaggio parla della sigla sulla ricetta, non solo del campo note', () => {
     const r = canaleEnoxaparina({ ...base, data: '20/11/2026', siglaDpc: 'assente' });
     expect(r.motivo).toMatch(/sulla ricetta/i);
@@ -151,6 +156,14 @@ describe('caricamento nell\'app', () => {
     expect(riga).toMatch(/in coda alla riga del farmaco/i);
     expect(riga).toMatch(/a capo/i);
     expect(riga).toMatch(/INHIXA\*6SIR 4000UI 0\.4ML/);
+  });
+
+  // code review 1/12/2026: un "DPC" accanto a un ALTRO farmaco non deve mandare
+  // l'enoxaparina in DPC (nota_dpc e' un solo valore per tutta la ricetta).
+  it('il prompt conta solo la sigla DPC della riga dell\'enoxaparina, non quella di altri farmaci', () => {
+    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
+    expect(riga).toMatch(/riga dell'enoxaparina/i);
+    expect(riga).toMatch(/altro farmaco/i);
   });
 
   it('il prompt ignora la scritta "contiene farmaci in DPC nella regione di prescrizione"', () => {

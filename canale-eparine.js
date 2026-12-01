@@ -52,8 +52,10 @@ function parseDataRicetta(s) {
 }
 
 // farmaci: nomi letti dalla foto e/o digitati; tipo: tipoSelezionato;
-// data: data di redazione; siglaDpc: 'presente' | 'assente' (campo note visibile
-// e senza sigla) | 'non_visibile'. Restituisce null se il riquadro non serve.
+// data: data di redazione; siglaDpc: 'presente' | 'assente' (riga dell'enoxaparina
+// e suo campo note visibili, nessuna sigla né in coda/sotto la riga né nel campo
+// note: un campo note vuoto da solo NON basta, circ. 0107) | 'non_visibile'.
+// Restituisce null se il riquadro non serve.
 function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
   const enox = (Array.isArray(farmaci) ? farmaci : [farmaci]).filter(isEnoxaparina);
   if (!enox.length || tipo !== 'ssn') return null;
@@ -66,7 +68,7 @@ function canaleEnoxaparina({ farmaci, tipo, data, siglaDpc } = {}) {
   let canale, motivo;
   if (giorno === null) {
     canale = 'DA_VERIFICARE';
-    motivo = 'Data di redazione non leggibile: controllala. Fino al 15/11/2026 → DPC; dal 16/11/2026 decide la sigla "DPC" nel campo note.';
+    motivo = 'Data di redazione non leggibile: controllala. Fino al 15/11/2026 → DPC; dal 16/11/2026 decide la sigla "DPC" sulla ricetta (in coda o sotto la riga del farmaco, o nel campo note).';
   } else if (giorno < DATA_NUOVE_REGOLE) {
     canale = 'DPC';
     motivo = 'Ricetta redatta fino al 15/11/2026: si eroga in DPC (entro i 30 giorni di validità), con o senza sigla.';
