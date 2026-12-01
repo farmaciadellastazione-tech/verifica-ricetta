@@ -260,44 +260,66 @@ describe('caricamento nell\'app', () => {
     expect(riga).toMatch(/INHIXA\*6SIR 4000UI 0\.4ML/);
   });
 
-  // Requisito cambiato il 1/12/2026 (DGR 375/2024): un "DPC" su un altro farmaco o su
-  // una sola delle righe di enoxaparina rende la ricetta MISTA (prima: "non conta"
-  // / "non_visibile"). Resta "non_visibile" se la riga dell'enoxaparina non c'e'.
-  it('il prompt: sigla DPC su alcune righe e non su altre (anche di un altro farmaco) → "mista"', () => {
-    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
-    expect(riga).toMatch(/riga dell'enoxaparina/i);
-    expect(riga).toMatch(/altro farmaco[^.]*"mista"/i);
-    expect(riga).toMatch(/piu' righe di enoxaparina[^.]*"mista"/i);
-    expect(riga).not.toMatch(/un "DPC" di un altro farmaco non conta/i);
+  // Riprogettazione 02/12/2026 (approvata dal titolare): Gemini riporta la sigla DPC
+  // riga per riga nel campo "righe"; presente/assente/mista/non_visibile li calcola
+  // siglaDpcDaRighe (tests/controlli-ricetta.test.js). Questi test sostituiscono
+  // quelli sulle frasi di decisione che prima stavano nel prompt.
+  it('lo schema JSON chiede le righe di prescrizione (farmaco, confezioni, dpc, non sostituibile)', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/"righe": \[/);
+    for (const campo of ['"farmaco"', '"confezioni"', '"dpc": "si" \| "no" \| "illeggibile"', '"non_sostituibile": "si" \| "no" \| "illeggibile"', '"motivazione_ns"'])
+      expect(html).toMatch(new RegExp(campo));
   });
 
-  it('il prompt chiede "non_visibile" se nella foto non c\'e\' la riga dell\'enoxaparina', () => {
-    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
-    expect(riga).toMatch(/nessuna riga di enoxaparina[^.]*non_visibile/i);
+  it('lo schema JSON chiede formato, regione ed esenzione della ricetta e non ha piu\' "nota_dpc"', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/"ricetta": \{/);
+    expect(html).toMatch(/"formato": "rossa" \| "dematerializzata" \| "sasn" \| "ricalco" \| "bianca"/);
+    expect(html).toMatch(/"regione": "liguria" \| "altra" \| "non_leggibile"/);
+    expect(html).toMatch(/"esenzione"/);
+    expect(html).not.toMatch(/"nota_dpc"/);
   });
 
-  it('il prompt mette i casi "mista" e "nessuna riga" PRIMA di presente/assente', () => {
+  it('il prompt dell\'enoxaparina non contiene piu\' regole di decisione: riporta la sigla nelle righe', () => {
     const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
-    const iPresente = riga.indexOf('-> "presente"');
-    expect(iPresente).toBeGreaterThan(-1);
-    for (const re of [/piu' righe di enoxaparina/i, /nessuna riga di enoxaparina/i]) {
-      const i = riga.search(re);
-      expect(i).toBeGreaterThan(-1);
-      expect(i).toBeLessThan(iPresente);
-    }
-    expect(riga).toMatch(/prevalgono/i);
-    expect(riga).toMatch(/Altrimenti \(nessuno dei casi a-b\)/);
+    expect(riga).toMatch(/campo "righe"/);
+    expect(riga).not.toMatch(/-> "presente"/);
+    expect(riga).not.toMatch(/-> "mista"/);
   });
 
-  // code review build 148: senza la riga dell'enoxaparina non si puo' dire "mista";
-  // se una sigla non si legge con sicurezza → non_visibile.
-  it('il prompt valuta "nessuna riga di enoxaparina" PRIMA della ricetta mista ed e\' prudente sulle sigle illeggibili', () => {
-    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
-    const iNessuna = riga.search(/nessuna riga di enoxaparina/i);
-    const iMista = riga.indexOf('RICETTA MISTA');
-    expect(iNessuna).toBeGreaterThan(-1);
-    expect(iMista).toBeGreaterThan(iNessuna);
-    expect(riga).toMatch(/sigla di tutte le righe[^.]*non_visibile/i);
+  it('l\'app ricava la sigla DPC dalle righe e carica controlli-ricetta.js (anche in cache)', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/siglaDpc: siglaDpcDaRighe\(r\.righe\)/);
+    const iEnox = html.indexOf('<script src="canale-eparine.js"></script>');
+    const iCtrl = html.indexOf('<script src="controlli-ricetta.js"></script>');
+    expect(iCtrl).toBeGreaterThan(iEnox);
+    expect(readFileSync(resolve(ROOT, 'sw.js'), 'utf8')).toMatch(/'\.\/controlli-ricetta\.js'/);
+  });
+
+  it('l\'app aggiunge i controlli del sistema alla checklist (anche in stampa)', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/controlliRicetta\(r, \{ tipo: tipoSelezionato \}\)/);
+  });
+
+  it('con controlli del sistema non "ok" il verdetto VALIDA diventa ATTENZIONE (intestazione coerente)', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/r\.verdetto === 'VALIDA' && ctrlSistema\.length/);
+    // il calcolo avviene prima dell'intestazione (cls/label)
+    const i = html.indexOf('function mostraRisultati(r) {');
+    expect(html.indexOf('ctrlSistema', i)).toBeLessThan(html.indexOf('const cls =', i));
+  });
+
+  it('il prompt: confezioni per ricetta, DPC su rossa di altra regione e SASN li controlla il sistema', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/numero di confezioni[^\n]*lo controlla il sistema/i);
+    const fuori = html.split('\n').find(l => l.startsWith('- FUORI REGIONE'));
+    expect(fuori).toMatch(/rossa[^\n]*altra regione[^\n]*non[^\n]*DPC/i);
+    const sasn = html.split('\n').find(l => l.startsWith('- RICETTA SASN'));
+    expect(sasn).toMatch(/DPC[^\n]*convenzionat/i);
+  });
+
+  it('il riquadro dell\'enoxaparina ha ancora lo stile MISTA', () => {
+    expect(readFileSync(resolve(ROOT, 'index.html'), 'utf8')).toMatch(/MISTA:\s*\{/);
   });
 
   // code review build 150: con l'enoxaparina il controllo di Gemini contraddiceva
@@ -307,21 +329,6 @@ describe('caricamento nell\'app', () => {
     const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
     expect(riga).toMatch(/NON aggiungere[^.]*ricetta mista/i);
     expect(riga).not.toMatch(/aggiungilo comunque/i);
-  });
-
-  it('il prompt chiede di leggere tutte le righe DENTRO il caso (b) ricetta mista, prima di "Altrimenti"', () => {
-    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
-    const iB = riga.indexOf('(b) RICETTA MISTA');
-    const iTutte = riga.search(/sigla di tutte le righe/i);
-    const iAltrimenti = riga.indexOf('Altrimenti (nessuno dei casi a-b)');
-    expect(iB).toBeGreaterThan(-1);
-    expect(iTutte).toBeGreaterThan(iB);
-    expect(iTutte).toBeLessThan(iAltrimenti);
-  });
-
-  it('il prompt: per "presente" basta la riga dell\'enoxaparina, anche se altre righe non si leggono', () => {
-    const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => l.startsWith('- ENOXAPARINA'));
-    expect(riga).toMatch(/"presente" \(basta la riga dell'enoxaparina/i);
   });
 
   it('l\'app mette l\'azione urgente della ricetta mista e il riquadro resta in stampa se la ricetta e\' mista', () => {
@@ -334,12 +341,6 @@ describe('caricamento nell\'app', () => {
     const riga = readFileSync(resolve(ROOT, 'index.html'), 'utf8').split('\n').find(l => /^\s*MISTA:\s*\{/.test(l));
     expect(riga).toBeTruthy();
     expect(riga).not.toMatch(/#FDECEA|#FFF0F0|#F7C1C1|#F1A9A0/i);
-  });
-
-  it('lo schema JSON del prompt ammette nota_dpc "mista" e il riquadro ha lo stile MISTA', () => {
-    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
-    expect(html).toMatch(/"nota_dpc": "presente" \| "assente" \| "mista" \| "non_visibile"/);
-    expect(html).toMatch(/MISTA:\s*\{/);
   });
 
   it('le regole SSN sulle note AIFA ammettono la sigla DPC anche in coda o sotto la riga', () => {
