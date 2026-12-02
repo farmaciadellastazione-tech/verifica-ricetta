@@ -163,6 +163,83 @@ function controlliDpcFormato({ righe, formato, regione } = {}) {
   return [];
 }
 
+// ── Farmaci con regole proprie ────────────────────────────────────────────
+// Paxlovid: avviso Federfarma SP 08/08/2024 (solo dematerializzata, DPC, validità
+// 5 giorni compresa la data, 1 confezione per ricetta); circ. FF.Lig 0154 e 0163
+// del 2025 (confezione estera AIC 700221272).
+// Rybelsus: circ. FF.Lig 0016 del 30/01/2026 + Nota Regione Liguria 50839.
+
+function _ggmmaaaa(d) {
+  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+}
+
+const _RE_PAXLOVID = /paxlovid|nirmatrelvir/i;
+const _RE_RYBELSUS = /rybelsus/i;
+
+// nomi: farmaci del modulo e letti da Gemini (r.farmaci), per quando non ci sono righe.
+// Gli errori sono "bloccanti": la ricetta non e' valida per Paxlovid.
+function _controlliPaxlovid(righe, ricetta, nomi, { stato, data, oggi }) {
+  const pax = righe.filter(r => _RE_PAXLOVID.test(String(r.farmaco || '')));
+  if (!pax.length && !nomi.some(n => _RE_PAXLOVID.test(n))) return [];
+  const out = [];
+  const formato = String(ricetta.formato || '').toLowerCase().trim();
+  if (['rossa', 'bianca', 'ricalco'].includes(formato)) {
+    out.push({ campo: 'Paxlovid: formato della ricetta', stato: 'errore', bloccante: true,
+      note: 'Paxlovid si eroga solo su ricetta dematerializzata del medico: la ricetta cartacea non è valida (avviso Federfarma SP 08/08/2024).' });
+  } else if (formato === 'sasn') {
+    out.push({ campo: 'Paxlovid: formato della ricetta', stato: 'attenzione',
+      note: 'Ricetta SASN: Paxlovid si eroga solo su ricetta dematerializzata, verificare che non sia il modulo cartaceo (avviso Federfarma SP 08/08/2024).' });
+  } else if (formato !== 'dematerializzata') {
+    out.push({ campo: 'Paxlovid: formato della ricetta', stato: 'attenzione',
+      note: 'Formato della ricetta non letto: Paxlovid si eroga solo su ricetta dematerializzata, la cartacea non è valida (avviso Federfarma SP 08/08/2024).' });
+  }
+  // Una riga con quantita' illeggibile conta almeno 1 confezione.
+  const pezzi = pax.map(r => _confezioni(r.confezioni));
+  if (pax.length > 1 || pezzi.reduce((a, p) => a + (p === null ? 1 : p), 0) > 1) {
+    out.push({ campo: 'Paxlovid: confezioni', stato: 'errore', bloccante: true,
+      note: 'Paxlovid: si prescrive e si eroga una confezione per ricetta (avviso Federfarma SP 08/08/2024).' });
+  }
+  const giorno = typeof globalThis.parseDataRicetta === 'function' ? globalThis.parseDataRicetta(data) : null;
+  if (stato !== 'gia-spedita' && giorno === null) {
+    out.push({ campo: 'Paxlovid: data di prescrizione e validità', stato: 'attenzione',
+      note: 'Data di prescrizione non leggibile: verificare a mano che la ricetta di Paxlovid sia nei 5 giorni di validità, compresa la data di prescrizione (avviso Federfarma SP 08/08/2024).' });
+  } else if (stato !== 'gia-spedita' && oggi instanceof Date && !isNaN(oggi)) {
+    const scadenza = new Date(Date.UTC(Math.floor(giorno / 10000), Math.floor(giorno / 100) % 100 - 1, giorno % 100 + 4));
+    const oggiUtc = Date.UTC(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
+    if (oggiUtc > scadenza.getTime()) {
+      out.push({ campo: 'Paxlovid: data di prescrizione e validità', stato: 'errore', bloccante: true,
+        note: `Ricetta di Paxlovid scaduta il ${_ggmmaaaa(scadenza)}: vale 5 giorni compresa la data di prescrizione (avviso Federfarma SP 08/08/2024).` });
+    }
+  }
+  out.push({ campo: 'Paxlovid: erogazione', stato: 'info',
+    note: 'Si eroga in DPC (fustella sul registro DPC). Confezione estera AIC 700221272: prendere in carico la ricetta sul Sistema TS, stampare il promemoria e annotarvi lotto e scadenza (sostituisce il registro fustelle), riportare lotto e scadenza su GopenDPC, consegnare con il foglietto illustrativo in italiano (circ. FF.Lig 0163/2025).' });
+  return out;
+}
+
+function _controlliRybelsus(righe, nomi) {
+  const ryb = [...righe.map(r => ({ farmaco: r.farmaco })), ...nomi.map(n => ({ farmaco: n }))]
+    .filter(r => _RE_RYBELSUS.test(String(r.farmaco || '')));
+  if (!ryb.length) return [];
+  const out = [{ campo: 'Rybelsus: formulazione', stato: 'info',
+    note: 'Erogare il dosaggio effettivamente prescritto, senza sostituzioni, e avvisare il paziente del rischio di sovradosaggio. Equivalenze vecchia → nuova formulazione: 3 mg = 1,5 mg, 7 mg = 4 mg, 14 mg = 9 mg (circ. FF.Lig 0016/2026, Nota Regione Liguria 50839/2026).' }];
+  if (ryb.some(r => /(^|[^\d,.])(3|7|14)\s*mg\b/i.test(String(r.farmaco || '')))) {
+    out.push({ campo: 'Rybelsus: vecchia formulazione', stato: 'attenzione',
+      note: 'Prescritta la vecchia formulazione (3, 7 o 14 mg). Se è esaurita in DPC non sostituire: contattare il medico per una nuova prescrizione; solo se il medico non è raggiungibile, clausola di salvaguardia (erogazione in convenzionata con stampa della notifica di mancanza) e mail all\'ASL con copia della ricetta e della notifica (ASL 5: farter@asl5.liguria.it).' });
+  }
+  return out;
+}
+
+// Controlli sui farmaci con regole proprie. stato = statoRicetta, data = data di
+// prescrizione (modulo o foto), oggi = data odierna, farmaciModulo = farmaco del
+// modulo e farmaci letti (riconoscimento anche senza righe). Solo ricette SSN.
+function controlliFarmaci(r, { tipo, stato, data, oggi, farmaciModulo } = {}) {
+  if (!r || typeof r !== 'object' || tipo !== 'ssn') return [];
+  const righe = _righe(r.righe);
+  const ricetta = r.ricetta && typeof r.ricetta === 'object' ? r.ricetta : {};
+  const nomi = (Array.isArray(farmaciModulo) ? farmaciModulo : []).map(n => String(n == null ? '' : n)).filter(Boolean);
+  return [..._controlliPaxlovid(righe, ricetta, nomi, { stato, data, oggi }), ..._controlliRybelsus(righe, nomi)];
+}
+
 // Righe e dati della ricetta da usare: solo da una foto vista. Con foto quelli
 // della risposta (righe_complete normalizzato a booleano); senza foto quelli della
 // foto precedente ("Correggi e riverifica" rianalizza senza immagini), altrimenti
@@ -190,6 +267,6 @@ function controlliRicetta(r, { tipo } = {}) {
 
 // ── Export per browser + Node ────────────────────────────────────────────
 
-const _exportsControlli = { righeDaUsare, siglaDpcDaRighe, controlliConfezioni, controlliNonSostituibile, controlliDpcFormato, controlliRicetta };
+const _exportsControlli = { controlliFarmaci, righeDaUsare, siglaDpcDaRighe, controlliConfezioni, controlliNonSostituibile, controlliDpcFormato, controlliRicetta };
 Object.assign(globalThis, _exportsControlli);
 if (typeof module !== 'undefined' && module.exports) module.exports = _exportsControlli;

@@ -319,3 +319,136 @@ describe('controlliConfezioni — etichette davanti al codice e TDL senza zero',
     for (const es of ['TDL 1', 'TDL1']) expect(controlliConfezioni({ righe: sei, esenzione: es })).toEqual([]);
   });
 });
+
+// Paxlovid (avviso Federfarma SP 08/08/2024; circ. FF.Lig 0154 e 0163/2025) e
+// Rybelsus (circ. FF.Lig 0016/2026, Nota Regione Liguria 50839 del 30/01/2026).
+import { controlliFarmaci } from '../controlli-ricetta.js';
+
+describe('controlliFarmaci — Paxlovid', () => {
+  const pax = (extra = {}) => riga('PAXLOVID 150MG+100MG', 'no', extra);
+  const oggi = new Date(2026, 11, 2); // 02/12/2026
+
+  it('su ricetta rossa cartacea → errore: solo dematerializzata', () => {
+    const c = controlliFarmaci({ righe: [pax()], ricetta: { formato: 'rossa' } }, { tipo: 'ssn', data: '01/12/2026', oggi });
+    expect(c.some(x => x.stato === 'errore' && /dematerializzata/i.test(x.note))).toBe(true);
+  });
+
+  it('piu\' di una confezione → errore', () => {
+    const c = controlliFarmaci({ righe: [pax({ confezioni: 2 })], ricetta: { formato: 'dematerializzata' } }, { tipo: 'ssn', data: '01/12/2026', oggi });
+    expect(c.some(x => x.stato === 'errore' && /una confezione/i.test(x.note))).toBe(true);
+  });
+
+  it('validita\' 5 giorni compresa la data: prescritta il 28/11 vale fino al 02/12, il 27/11 e\' scaduta', () => {
+    const ok = controlliFarmaci({ righe: [pax()], ricetta: { formato: 'dematerializzata' } }, { tipo: 'ssn', data: '28/11/2026', oggi });
+    expect(ok.some(x => x.stato === 'errore')).toBe(false);
+    const ko = controlliFarmaci({ righe: [pax()], ricetta: { formato: 'dematerializzata' } }, { tipo: 'ssn', data: '27/11/2026', oggi });
+    expect(ko.some(x => x.stato === 'errore' && /scadut/i.test(x.note))).toBe(true);
+  });
+
+  it('data dal campo del modulo (yyyy-mm-dd) accettata', () => {
+    const ko = controlliFarmaci({ righe: [pax()], ricetta: { formato: 'dematerializzata' } }, { tipo: 'ssn', data: '2026-11-20', oggi });
+    expect(ko.some(x => /scadut/i.test(x.note))).toBe(true);
+  });
+
+  it('ricetta gia\' spedita: niente controllo di validita\' (la data di spedizione non e\' nota)', () => {
+    const c = controlliFarmaci({ righe: [pax()], ricetta: { formato: 'dematerializzata' } }, { tipo: 'ssn', stato: 'gia-spedita', data: '20/11/2026', oggi });
+    expect(c.some(x => /scadut/i.test(x.note))).toBe(false);
+  });
+
+  it('sempre un\'informazione su DPC e confezione estera (AIC 700221272)', () => {
+    const c = controlliFarmaci({ righe: [pax()], ricetta: { formato: 'dematerializzata' } }, { tipo: 'ssn', data: '01/12/2026', oggi });
+    const info = c.find(x => x.stato === 'info');
+    expect(info.note).toMatch(/DPC/);
+    expect(info.note).toMatch(/700221272/);
+    expect(c.filter(x => x.stato !== 'info')).toEqual([]);
+  });
+
+  it('riconosce anche il principio attivo (nirmatrelvir) e ignora le ricette non SSN', () => {
+    expect(controlliFarmaci({ righe: [riga('nirmatrelvir/ritonavir')], ricetta: { formato: 'rossa' } }, { tipo: 'ssn', data: '01/12/2026', oggi }).some(x => x.stato === 'errore')).toBe(true);
+    expect(controlliFarmaci({ righe: [pax()], ricetta: { formato: 'rossa' } }, { tipo: 'bianca', data: '01/12/2026', oggi })).toEqual([]);
+  });
+});
+
+describe('controlliFarmaci — Rybelsus', () => {
+  const oggi = new Date(2026, 11, 2);
+  it('sempre un\'informazione: dosaggio prescritto senza sostituzioni ed equivalenze', () => {
+    const c = controlliFarmaci({ righe: [riga('RYBELSUS 4 MG 30 CPR')] }, { tipo: 'ssn', oggi });
+    expect(c).toHaveLength(1);
+    expect(c[0].stato).toBe('info');
+    expect(c[0].note).toMatch(/senza sostituzion/i);
+    expect(c[0].note).toMatch(/3 mg = 1,5 mg/);
+  });
+
+  it('vecchia formulazione (3, 7 o 14 mg) → attenzione con la procedura (medico, poi clausola di salvaguardia e mail ASL)', () => {
+    for (const f of ['RYBELSUS 7 MG', 'Rybelsus 14mg', 'rybelsus 3 mg 30 cpr']) {
+      const c = controlliFarmaci({ righe: [riga(f)] }, { tipo: 'ssn', oggi });
+      const a = c.find(x => x.stato === 'attenzione');
+      expect(a).toBeTruthy();
+      expect(a.note).toMatch(/medico/i);
+      expect(a.note).toMatch(/salvaguardia/i);
+      expect(a.note).toMatch(/farter@asl5\.liguria\.it/);
+    }
+  });
+
+  it('nuova formulazione (1,5, 4 o 9 mg) → solo informazione', () => {
+    for (const f of ['RYBELSUS 1,5 MG', 'RYBELSUS 9 mg']) {
+      expect(controlliFarmaci({ righe: [riga(f)] }, { tipo: 'ssn', oggi }).every(x => x.stato === 'info')).toBe(true);
+    }
+  });
+});
+
+describe('controlliFarmaci — nessun farmaco interessato', () => {
+  it('righe senza Paxlovid ne\' Rybelsus, o risposta vuota → nessun controllo', () => {
+    expect(controlliFarmaci({ righe: [riga('Tachipirina')] }, { tipo: 'ssn', oggi: new Date() })).toEqual([]);
+    expect(controlliFarmaci(null, { tipo: 'ssn' })).toEqual([]);
+  });
+});
+
+// code review build 159.
+describe('controlliFarmaci — farmaco dal modulo, data illeggibile, formati, errori bloccanti', () => {
+  const oggi = new Date(2026, 11, 2);
+
+  it('Paxlovid scritto solo nel modulo (nessuna riga): validita\' e informazione', () => {
+    const c = controlliFarmaci({ righe: [], ricetta: {} }, { tipo: 'ssn', data: '20/11/2026', oggi, farmaciModulo: ['PAXLOVID'] });
+    expect(c.some(x => /scadut/i.test(x.note))).toBe(true);
+    expect(c.some(x => x.stato === 'info')).toBe(true);
+  });
+
+  it('Rybelsus 14 mg solo nel modulo o tra i farmaci letti → attenzione vecchia formulazione', () => {
+    const c = controlliFarmaci({ righe: [] }, { tipo: 'ssn', oggi, farmaciModulo: ['', 'Rybelsus 14 mg'] });
+    expect(c.some(x => x.stato === 'attenzione')).toBe(true);
+  });
+
+  it('Paxlovid con data illeggibile → attenzione: verificare a mano i 5 giorni', () => {
+    const c = controlliFarmaci({ righe: [riga('Paxlovid')], ricetta: { formato: 'dematerializzata' } }, { tipo: 'ssn', data: '', oggi });
+    expect(c.some(x => x.stato === 'attenzione' && /5 giorni/.test(x.note))).toBe(true);
+  });
+
+  it('Paxlovid su bianca o ricalco → errore; su SASN → attenzione (esiste anche dematerializzata)', () => {
+    for (const formato of ['bianca', 'ricalco'])
+      expect(controlliFarmaci({ righe: [riga('Paxlovid')], ricetta: { formato } }, { tipo: 'ssn', data: '01/12/2026', oggi }).some(x => x.stato === 'errore')).toBe(true);
+    const s = controlliFarmaci({ righe: [riga('Paxlovid')], ricetta: { formato: 'sasn' } }, { tipo: 'ssn', data: '01/12/2026', oggi });
+    expect(s.some(x => x.stato === 'errore')).toBe(false);
+    expect(s.some(x => x.stato === 'attenzione' && /dematerializzata/i.test(x.note))).toBe(true);
+  });
+
+  it('gli errori Paxlovid sono bloccanti (ricetta non valida); il campo validita\' rimanda alla data', () => {
+    const c = controlliFarmaci({ righe: [riga('Paxlovid')], ricetta: { formato: 'rossa' } }, { tipo: 'ssn', data: '20/11/2026', oggi });
+    for (const e of c.filter(x => x.stato === 'errore')) expect(e.bloccante).toBe(true);
+    expect(c.find(x => /scadut/i.test(x.note)).campo).toMatch(/data/i);
+  });
+});
+
+// code review build 160.
+describe('controlliFarmaci — Paxlovid con formato sconosciuto o quantita\' illeggibile', () => {
+  const oggi = new Date(2026, 11, 2);
+  it('formato sconosciuto (es. senza foto) → attenzione: confermare che sia dematerializzata', () => {
+    const c = controlliFarmaci({ righe: [], ricetta: {} }, { tipo: 'ssn', data: '01/12/2026', oggi, farmaciModulo: ['Paxlovid'] });
+    expect(c.some(x => x.stato === 'attenzione' && /dematerializzata/i.test(x.note))).toBe(true);
+  });
+
+  it('due righe di Paxlovid, una con quantita\' illeggibile → errore una confezione per ricetta', () => {
+    const c = controlliFarmaci({ righe: [riga('Paxlovid', 'no', { confezioni: 1 }), riga('Paxlovid', 'no', { confezioni: null })], ricetta: { formato: 'dematerializzata' } }, { tipo: 'ssn', data: '01/12/2026', oggi });
+    expect(c.some(x => x.stato === 'errore' && /una confezione/i.test(x.note))).toBe(true);
+  });
+});

@@ -512,3 +512,23 @@ describe('schema e analisi fallita (code review build 156)', () => {
     expect(h.slice(iCatch, iCatch + 200)).toMatch(/correzioneInCorso = false;/);
   });
 });
+
+describe('collegamento nell\'app — controlli su farmaci specifici', () => {
+  it('index.html chiama controlliFarmaci con stato, data e data odierna; le sole informazioni non abbassano il verdetto', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/controlliFarmaci\(r, \{ tipo: tipoSelezionato, stato: statoRicetta, data: [^}]*oggi: new Date\(\) \}\)/);
+    expect(html).toMatch(/farmaciSistema\.filter\(c => c\.stato !== 'info'\)/);
+  });
+});
+
+describe('collegamento nell\'app — Paxlovid (code review build 159)', () => {
+  const html = () => readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+  it('controlliFarmaci riceve anche il farmaco del modulo e quelli letti', () => {
+    expect(html()).toMatch(/farmaciModulo: \[document\.getElementById\('f-farmaco'\)\.value, \.\.\.\(Array\.isArray\(r\.farmaci\) \? r\.farmaci : \[\]\)\]/);
+  });
+
+  it('un errore bloccante porta il verdetto a NON_VALIDA e limita il punteggio', () => {
+    expect(html()).toMatch(/ctrlSistema\.some\(c => c\.bloccante\)/);
+    expect(html()).toMatch(/verdetto: 'NON_VALIDA'/);
+  });
+});
