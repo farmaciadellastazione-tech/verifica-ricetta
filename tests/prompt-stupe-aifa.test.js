@@ -115,6 +115,10 @@ describe('prompt — stupefacenti', () => {
     expect(t).toMatch(/23\/01\/2026|DGDMF/);
   });
 
+  it('Suboxone (buprenorfina+naloxone) non piu\' in commercio: fuori dall\'elenco esempi', () => {
+    expect(html).not.toMatch(/Suboxone/i);
+  });
+
   it('art. 45 c. 3-bis: oltre 30 gg di terapia si consegnano 30 gg e si avvisa il medico', () => {
     expect(ricalco()).toMatch(/art\. 45 c\. 3-bis[^\n]*30 (gg|giorni)[^\n]*(avvis|comunica)[^\n]*medico/i);
   });
