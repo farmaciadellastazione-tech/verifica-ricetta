@@ -1,6 +1,6 @@
 // Banca dati FOFI — circolari falsificazioni/furti ricette 2025-2026
 // Estratto da index.html per manutenibilita'. Variabile globale FOFI_DB consumata dall'inline script principale.
-const FOFI_DB_AGGIORNATA = "02/12/2026";
+const FOFI_DB_AGGIORNATA = "04/12/2026";
 const FOFI_DB = [
 {"n":15373,"t":["T"],"tx":"furto del timbro personale della DOTT.SSA FEDERICA DESOGUS, n. ordine dei medici 11355, codice regionale 7533, MEDICO Regione Autonoma della Sardegna.","m":["FEDERICA DESOGUS"],"f":[]},
 {"n":15375,"t":["F"],"tx":"falsificazione di ricetta medica di “DUROGESIC 100 mcg/h cerotti” a firma del dr. RUGGERO GATTI, Direttore del Servizio dipendenze dell’ASL CN2.","m":[],"f":["DUROGESIC"]},
@@ -233,5 +233,6 @@ const FOFI_DB = [
 {"n":16179,"t":["F","T"],"tx":"smarrimento del timbro da neuropsicologa e alla falsificazione di ricette del farmaco RITROVIL, a nome della Dr.ssa DANIELE ALESSANDRA, - PSICOTERAPEUTA – NEUROPSICOLOGA, iscritta all’Albo degli Psicologi della Lombardia, non abilitata alla prescrizione di medicinali.","m":[],"f":[],"d":"27/11/2026"},
 {"n":16182,"t":["T"],"tx":"FURTO TIMBRO del Dr. ANZELMO GIUSEPPE Medico di Continuità Assistenziale ASST Bergamo Est; FURTO TIMBRO del Dr. CODAZZI DENIS dirigente medico .","m":[],"f":[],"d":"01/12/2026"},
 {"n":16187,"t":["T"],"tx":"FURTO e RITROVAMENTO del TIMBRO MEDICO intestato alla Dott.ssa PONZIO ROSSELLA in servizio presso il PTA San Luigi di Catania.","m":[],"f":[],"d":"02/12/2026"},
-{"n":16188,"t":["F"],"tx":"FALSIFICAZIONE di RICETTE di DEPALGOS (presentate in una farmacia della Provincia di Bologna), a nome del Dr. FRANCESCO ARILLOTTA, iscritto all’Ordine dei Medici della Provincia di Rovigo.","m":[],"f":[],"d":"02/12/2026"}
+{"n":16188,"t":["F"],"tx":"FALSIFICAZIONE di RICETTE di DEPALGOS (presentate in una farmacia della Provincia di Bologna), a nome del Dr. FRANCESCO ARILLOTTA, iscritto all’Ordine dei Medici della Provincia di Rovigo.","m":[],"f":[],"d":"02/12/2026"},
+{"n":16190,"t":["F","T"],"tx":"falsificazione del timbro e di ricette emesse a nome della Dr.ssa BERTA MARCHER, MMG zona Brunico, iscritta all’OMCeO di Bolzano n. 03624. Si ricorda che nel mese di settembre era stata segnalata la falsificazione di ricette a nome di Maria Marcher, non iscritta ad alcun Ordine (cfr. circolare federale n. 16076 del 22 settembre 2026).","m":[],"f":[],"d":"04/12/2026"}
 ];
