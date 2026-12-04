@@ -270,3 +270,109 @@ describe('lettura dell\'Elenco A (tools/build-elenco-dpc.mjs)', () => {
     for (const l of righe) expect(l).toMatch(/^\["\d{9}",/);
   });
 });
+
+// Code review del 04/12/2026 prima del merge su main.
+describe('review 04/12/2026 — alfa/beta distinguono il principio attivo', () => {
+  it('interferone beta non e\' interferone alfa', () => {
+    expect(cercaDpc(riga('AVONEX', { principio_attivo: 'interferone beta-1a' }))).toBeNull();
+    expect(cercaDpc(riga('REBIF 44 mcg', { principio_attivo: 'interferone beta-1a' }))).toBeNull();
+    expect(cercaDpc(riga('BETAFERON', { principio_attivo: 'interferone beta-1b' }))).toBeNull();
+    expect(cercaDpc(riga('INTERFERONE BETA 1A 30 MCG'))).toBeNull();
+    expect(controlliDpc({ righe: [riga('AVONEX', { principio_attivo: 'interferone beta-1a' })], ricetta: { formato: 'rossa', regione: 'altra' } })).toEqual([]);
+  });
+  it('interferone alfa e darbepoetina restano riconosciuti', () => {
+    expect(cercaDpc(riga('X', { principio_attivo: 'interferone alfa-2b' }))?.principio).toMatch(/INTERFERONE ALFA/);
+    expect(cercaDpc(riga('X', { principio_attivo: 'darbepoetina alfa' }))?.principio).toBe('DARBEPOETINA ALFA');
+    expect(cercaDpc(riga('X', { principio_attivo: 'darbepoetina' }))?.principio).toBe('DARBEPOETINA ALFA');
+  });
+});
+
+describe('review 04/12/2026 — contingentati anche senza AIC', () => {
+  it('per nome e dosaggio della confezione', () => {
+    expect(contingentato(riga('OZEMPIC 1MG 1 PENNA'))?.nome).toBe('Ozempic 1 mg 1 penna');
+    expect(contingentato(riga('Ozempic*1 penna 0,5 mg'))?.nome).toBe('Ozempic 0,5 mg 1 penna');
+    expect(contingentato(riga('OZEMPIC 0,25MG 1 PENNA'))).toBeNull();
+    expect(contingentato(riga('TRULICITY*1,5MG 4PEN PRER.'))?.nome).toMatch(/Trulicity 1,5/);
+    expect(contingentato(riga('Trulicity 3 mg 4 penne'))).toBeNull();
+    expect(contingentato(riga('QUETIAPINA ACCORD 150MG 60CPR RP'))?.nome).toMatch(/Quetiapina Accord 150/);
+    expect(contingentato(riga('QUETIAPINA DOC 150MG 60CPR RP'))).toBeNull();
+  });
+  it('clozapina 100 mg di ogni marchio (Leponex) dal principio attivo', () => {
+    expect(contingentato(riga('Leponex 100 mg 28 cpr', { principio_attivo: 'clozapina' }))?.nome).toMatch(/Clozapina 100/);
+    expect(contingentato(riga('Leponex 25 mg 28 cpr', { principio_attivo: 'clozapina' }))).toBeNull();
+  });
+  it('rossa senza AIC con Ozempic 1 mg x 2: attenzione', () => {
+    const out = controlliDpc({ righe: [riga('OZEMPIC 1MG 1 PENNA', { confezioni: 2 })], ricetta: { formato: 'rossa', regione: 'liguria' } });
+    expect(out.find(x => x.campo === 'DPC: farmaco contingentato')?.stato).toBe('attenzione');
+  });
+  it('contingentato non in Elenco A: nessun avviso di contingentamento', () => {
+    const out = controlliDpc({ righe: [riga('(041195049) QUENTIAX 25mg', { confezioni: 2 }), riga('Eliquis 5 mg')], ricetta: {} });
+    expect(out.some(x => x.campo === 'DPC: farmaco contingentato')).toBe(false);
+  });
+});
+
+describe('review 04/12/2026 — canale e ricetta mista', () => {
+  it('rossa di altra regione riconosciuta solo dal principio: attenzione, non errore', () => {
+    const out = controlliDpc({ righe: [riga('CLOPIDOGREL DOC 75 MG 28 CPR')], ricetta: { formato: 'rossa', regione: 'altra' } });
+    expect(out.map(c => `${c.campo}:${c.stato}`)).toEqual(['DPC su ricetta di altra regione:attenzione']);
+    expect(out[0].note).toMatch(/verificare/);
+  });
+  it('rossa di altra regione: errore per i certi, attenzione per gli incerti', () => {
+    const out = controlliDpc({ righe: [riga('Eliquis 5 mg'), riga('CLOPIDOGREL DOC 75 MG')], ricetta: { formato: 'rossa', regione: 'altra' } });
+    expect(out.map(c => c.stato).sort()).toEqual(['attenzione', 'errore']);
+  });
+  it('enoxaparina sulla ricetta non spegne la ricetta mista fra gli altri farmaci', () => {
+    const out = controlliDpc({ righe: [riga('INHIXA*6SIR 4000UI'), riga('ELIQUIS 5MG'), riga('TACHIPIRINA 1000')], ricetta: {}, escludi: globalThis.isEnoxaparina });
+    const m = out.find(x => x.campo === 'Ricetta mista DPC + convenzionata');
+    expect(m?.note).toMatch(/ELIQUIS/);
+    expect(m.note).not.toMatch(/INHIXA/);
+  });
+});
+
+describe('review 04/12/2026 — aggiornamento dell\'elenco', () => {
+  const { impostaCampoElenco, testoCsv } = globalThis;
+  it('uscita dalla DPC con data futura: la voce resta fino a quella data', () => {
+    expect(statoFineDistribuzione('esce dalla DPC dal 01/03/2027', '08/06/2026')).toBe(0);
+    expect(statoFineDistribuzione('31/12/2027', '08/06/2026')).toBe(0);
+    expect(statoFineDistribuzione('ad esaurimento scorte, esce dalla DPC il 30/09/2026', '08/06/2026')).toBe(1);
+    expect(statoFineDistribuzione('esce dalla DPC dal 01/03/2026', '08/06/2026')).toBeNull();
+    expect(statoFineDistribuzione('31-Aug-28', '08/06/2026')).toBe(0);
+  });
+  it('vociDaTabella tiene la voce in uscita futura con la nota', () => {
+    const csv = [
+      'ATC;PRINCIPIO ATTIVO;AIC;SPECIALITA;Fine distribuzione',
+      'X;APIXABAN;043221010;ELIQUIS 5MG;esce dalla DPC dal 01/03/2027',
+    ].join('\n');
+    expect(vociDaTabella(csvRighe(csv), '08/06/2026')).toEqual([['043221010', 'APIXABAN', 'ELIQUIS 5MG', 0, 'esce dalla DPC dal 01/03/2027']]);
+  });
+  it('fonte con apostrofo e $: il file resta JavaScript valido a ogni giro', () => {
+    let src = "x = {\n  fonte: 'circ. FF.Lig 0053/2026',\n  vigore: '08/06/2026',\n};";
+    src = impostaCampoElenco(src, 'fonte', "circ. dell'ASL $& 12/2027");
+    src = impostaCampoElenco(src, 'fonte', "circ. dell'ASL 13/2027");
+    src = impostaCampoElenco(src, 'vigore', '01/01/2027');
+    const x = new Function(src + '; return x;')();
+    expect(x).toEqual({ fonte: "circ. dell'ASL 13/2027", vigore: '01/01/2027' });
+  });
+  it('CSV salvato da Excel in italiano (Windows-1252): accenti e µ corretti', () => {
+    const latin = Uint8Array.from([...'SPECIALITA;X\nFOO 5'].map(c => c.charCodeAt(0)).concat([0xB5, 0x67, 0x3B, 0xC0]));
+    expect(testoCsv(latin)).toBe('SPECIALITA;X\nFOO 5µg;À');
+    expect(testoCsv(new TextEncoder().encode('FOO 5µg;À'))).toBe('FOO 5µg;À');
+  });
+});
+
+describe('review 04/12/2026 — voci con data di uscita', () => {
+  it('ad esaurimento con data di cessata commercializzazione passata: resta ad esaurimento', () => {
+    expect(statoFineDistribuzione('ad esaurimento scorta cessata commercializzazione definitiva della ditta dal 30/09/2023', '08/06/2026')).toBe(1);
+  });
+  it('voce in distribuzione con uscita: vale fino a quella data', () => {
+    const el = registraElencoDpc('test-uscita', { regione: 'Test', nome: 'Elenco test', voci: [
+      ['000000001', 'APIXABAN', 'ELIQUIS 5MG', 0, 'esce dalla DPC dal 01/03/2020'],
+      ['000000002', 'RIVAROXABAN', 'XARELTO 20MG', 0, 'esce dalla DPC dal 01/03/2099'],
+    ] });
+    expect(cercaDpc({ farmaco: 'ELIQUIS 5MG' }, el)).toBeNull();
+    expect(cercaDpc({ farmaco: '(000000001) ELIQUIS' }, el)).toBeNull();
+    expect(cercaDpc({ farmaco: 'XARELTO 20MG' }, el)?.principio).toBe('RIVAROXABAN');
+    const out = controlliDpc({ righe: [{ farmaco: '(000000002) XARELTO 20MG', confezioni: 1 }], ricetta: {}, elenco: el });
+    expect(out[0].note).toMatch(/esce dalla DPC dal 01\/03\/2099/);
+  });
+});
