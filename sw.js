@@ -10,6 +10,8 @@ const ASSETS = [
   './fofi-match.js',
   './fofi-xlsx.js',
   './canale-eparine.js',
+  './dpc-core.js',
+  './dpc-liguria.js',
   './controlli-ricetta.js',
   './regole-core.js',
   './regole-prescrizione.js',
