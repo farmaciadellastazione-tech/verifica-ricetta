@@ -237,7 +237,12 @@ function controlliFarmaci(r, { tipo, stato, data, oggi, farmaciModulo } = {}) {
   const righe = _righe(r.righe);
   const ricetta = r.ricetta && typeof r.ricetta === 'object' ? r.ricetta : {};
   const nomi = (Array.isArray(farmaciModulo) ? farmaciModulo : []).map(n => String(n == null ? '' : n)).filter(Boolean);
-  return [..._controlliPaxlovid(righe, ricetta, nomi, { stato, data, oggi }), ..._controlliRybelsus(righe, nomi)];
+  // Elenco DPC della regione della farmacia (dpc-core.js + dpc-liguria.js);
+  // l'enoxaparina ha il suo canale (canale-eparine.js).
+  const dpc = typeof globalThis.controlliDpc === 'function'
+    ? globalThis.controlliDpc({ righe, nomi, ricetta, escludi: _isEnox })
+    : [];
+  return [..._controlliPaxlovid(righe, ricetta, nomi, { stato, data, oggi }), ..._controlliRybelsus(righe, nomi), ...dpc];
 }
 
 // Righe e dati della ricetta da usare: solo da una foto vista. Con foto quelli
