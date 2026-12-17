@@ -1,13 +1,14 @@
 // Service worker — Verifica Ricetta
 // Cache-first per asset statici (app + DB FOFI), bypass per API esterne.
 // Bumpare CACHE_NAME ad ogni deploy per invalidare la cache vecchia.
-const CACHE_NAME = 'verifica-ricetta-build174';
+const CACHE_NAME = 'verifica-ricetta-build175';
 const ASSETS = [
   './',
   './index.html',
   './banca-dati.html',
   './fofi-db.js',
   './fofi-match.js',
+  './fofi-dispatch.js',
   './fofi-xlsx.js',
   './canale-eparine.js',
   './dpc-core.js',

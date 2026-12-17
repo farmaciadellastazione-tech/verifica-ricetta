@@ -65,10 +65,24 @@
   .chip-meta.farmaco::before { content: '💊 '; }
   mark { background: #FFE9A8; color: inherit; padding: 0 1px; border-radius: 2px; }
 
-  /* Aggiornamento a richiesta: apre il workflow su GitHub (nessun token nella pagina) */
+  /* Aggiornamento a richiesta: avvia il workflow FOFI con il token GitHub del
+     dispositivo (localStorage, mai nel codice: vedi fofi-dispatch.js) */
   .aggiorna { margin: 0 0 1rem; padding: 12px 14px; background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); font-size: 14px; color: var(--text-sec); line-height: 1.5; }
-  .aggiorna a { display: inline-block; margin-bottom: 6px; padding: 8px 14px; font-size: 15px; font-weight: 600; color: var(--teal-600); background: var(--teal-50); border: 0.5px solid var(--teal-100); border-radius: var(--radius); text-decoration: none; }
-  .aggiorna a:hover { text-decoration: underline; }
+  .aggiorna a { color: var(--teal-600); font-weight: 600; }
+  .agg-btn { display: inline-block; margin-bottom: 6px; padding: 8px 14px; font-family: var(--font); font-size: 15px; font-weight: 600; color: var(--teal-600); background: var(--teal-50); border: 0.5px solid var(--teal-100); border-radius: var(--radius); cursor: pointer; }
+  .agg-btn:disabled { opacity: 0.6; cursor: default; }
+  .agg-stato { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+  .agg-stato:empty { display: none; }
+  .agg-stato.errore { color: var(--red-600); }
+  .agg-token { margin-top: 8px; }
+  .agg-token summary { cursor: pointer; font-weight: 600; color: var(--text-sec); }
+  .agg-token ol { margin: 8px 0 8px 20px; }
+  .agg-token-stato { margin-top: 6px; font-weight: 600; }
+  .agg-token-input { width: 100%; font-family: var(--font); font-size: 15px; padding: 10px 12px; border: 0.5px solid var(--border-sec); border-radius: var(--radius); outline: none; }
+  .agg-token-input:focus { border-color: var(--teal-400); }
+  .agg-token-azioni { display: flex; gap: 8px; margin: 8px 0; }
+  .agg-token-azioni button { font-family: var(--font); font-size: 14px; font-weight: 600; padding: 7px 12px; border-radius: var(--radius); border: 0.5px solid var(--border-sec); background: var(--bg); color: var(--teal-600); cursor: pointer; }
+  .agg-nota { font-size: 13px; color: var(--text-ter); }
 
   /* Filtro "segnalazioni della ricetta" (aperta dall'avviso FOFI dell'app) */
   .filtro-ricetta { display: none; margin: 4px 0 10px; padding: 12px 14px; background: var(--red-50); border: 1px solid var(--red-100); border-radius: var(--radius-lg); font-size: 15px; color: var(--red-800); line-height: 1.5; }
@@ -90,8 +104,26 @@
   </div>
 
   <div class="aggiorna">
-    <a href="https://github.com/farmaciadellastazione-tech/verifica-ricetta/actions/workflows/fofi-update.yml" target="_blank" rel="noopener">🔄 Aggiorna ora</a><br>
-    Controllo automatico lun-sab alle 7, 11, 15 e 18 (ora solare). Se è appena arrivata una circolare: apri la pagina, premi <b>Run workflow</b> → <b>Run workflow</b> (serve l'accesso a GitHub). In pochi minuti la banca dati si aggiorna.
+    <button type="button" id="agg-btn" class="agg-btn">🔄 Aggiorna ora</button>
+    <div id="agg-stato" class="agg-stato" aria-live="polite"></div>
+    Controllo automatico lun-sab, di solito in serata (GitHub lo fa partire con ritardo). Se è appena arrivata una circolare premi <b>Aggiorna ora</b>: in pochi minuti la banca dati si aggiorna.
+    <details id="agg-token" class="agg-token">
+      <summary>Token GitHub di questo dispositivo</summary>
+      <div id="agg-token-stato" class="agg-token-stato"></div>
+      <ol>
+        <li>Su GitHub apri <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Nuovo token fine-grained</a>.</li>
+        <li><b>Resource owner</b>: farmaciadellastazione-tech · <b>Expiration</b>: 1 anno.</li>
+        <li><b>Repository access</b>: <i>Only select repositories</i> → <b>verifica-ricetta</b>.</li>
+        <li><b>Permissions</b> → Repository → <b>Actions</b>: <i>Read and write</i> (nient'altro).</li>
+        <li><b>Generate token</b>, copialo e incollalo qui sotto.</li>
+      </ol>
+      <input type="password" id="agg-token-input" class="agg-token-input" placeholder="github_pat_…" autocomplete="off" spellcheck="false" />
+      <div class="agg-token-azioni">
+        <button type="button" id="agg-token-salva">Salva</button>
+        <button type="button" id="agg-token-rimuovi">Rimuovi</button>
+      </div>
+      <div class="agg-nota">Il token resta solo su questo dispositivo e permette soltanto di avviare l'aggiornamento. In alternativa: <a href="https://github.com/farmaciadellastazione-tech/verifica-ricetta/actions/workflows/fofi-update.yml" target="_blank" rel="noopener">avvia da GitHub</a> (Run workflow → Run workflow).</div>
+    </details>
   </div>
 
   <div class="search-bar">
@@ -118,10 +150,11 @@
 
 <script src="fofi-db.js"></script>
 <script src="fofi-match.js"></script>
+<script src="fofi-dispatch.js"></script>
 <script>
 // ─── Versioning (allineato a index.html) ──────────────────────────────
-const APP_BUILD = 174;
-const APP_BUILD_DATE = '16/12/2026';
+const APP_BUILD = 175;
+const APP_BUILD_DATE = '17/12/2026';
 document.getElementById('app-version').textContent =
   `Build ${APP_BUILD} · ${APP_BUILD_DATE} · ${FOFI_DB.length} segnalazioni`;
 
@@ -152,6 +185,91 @@ let filtroTipo = '';
 if (window.self !== window.top) {
   for (const sel of ['.back-link', '.page-header', '.aggiorna']) document.querySelector(sel).style.display = 'none';
 }
+
+// ─── Aggiorna ora: avvia il workflow FOFI con il token del dispositivo ───
+// (logica e messaggi in fofi-dispatch.js; qui solo localStorage e DOM)
+const aggBtn = document.getElementById('agg-btn');
+const aggStato = document.getElementById('agg-stato');
+const aggToken = document.getElementById('agg-token');
+const aggTokenInput = document.getElementById('agg-token-input');
+const aggTokenStato = document.getElementById('agg-token-stato');
+const AGG_INTERVALLO_MS = 15000;
+const AGG_MAX_MS = 15 * 60 * 1000; // oltre, smetto di controllare
+
+function aggLeggiToken() {
+  try { return localStorage.getItem(GH_TOKEN_STORAGE) || ''; } catch (e) { return ''; }
+}
+function aggMostraStatoToken() {
+  aggTokenStato.textContent = aggLeggiToken()
+    ? '✅ Token salvato su questo dispositivo.'
+    : 'Nessun token su questo dispositivo: segui i passi qui sotto (una volta sola).';
+}
+function aggScriviStato(testo, errore = false) {
+  aggStato.textContent = testo;
+  aggStato.classList.toggle('errore', errore);
+}
+
+document.getElementById('agg-token-salva').addEventListener('click', () => {
+  const r = ghPulisciToken(aggTokenInput.value);
+  if (r.errore) { aggTokenStato.textContent = '⚠️ ' + r.errore; return; }
+  try { localStorage.setItem(GH_TOKEN_STORAGE, r.token); } catch (e) {
+    aggTokenStato.textContent = '⚠️ Impossibile salvare su questo dispositivo.'; return;
+  }
+  aggTokenInput.value = '';
+  aggMostraStatoToken();
+  aggScriviStato('Token salvato: ora puoi premere Aggiorna ora.');
+});
+document.getElementById('agg-token-rimuovi').addEventListener('click', () => {
+  try { localStorage.removeItem(GH_TOKEN_STORAGE); } catch (e) {}
+  aggTokenInput.value = '';
+  aggMostraStatoToken();
+});
+
+const aggAttendi = ms => new Promise(r => setTimeout(r, ms));
+
+async function aggSegui(token, avvioMs) {
+  while (Date.now() - avvioMs < AGG_MAX_MS) {
+    await aggAttendi(AGG_INTERVALLO_MS);
+    let run;
+    try { run = await ghCercaEsecuzione(token, avvioMs); }
+    catch (e) { aggScriviStato('⏳ Avviato. Non riesco a seguirne l\'avanzamento (' + e.message + '): ricarica la pagina tra 5 minuti.'); return; }
+    if (run && run.status === 'completed') {
+      const novita = run.conclusion === 'success' ? await ghCiSonoNovita(token, run.id) : null;
+      const s = ghStatoEsecuzione(run, novita);
+      aggScriviStato(s.testo, s.esito === 'errore');
+      return;
+    }
+    aggScriviStato(ghStatoEsecuzione(run).testo);
+  }
+  aggScriviStato('⏳ Ci sta mettendo più del solito: ricarica la pagina tra qualche minuto.');
+}
+
+aggBtn.addEventListener('click', async () => {
+  const token = aggLeggiToken();
+  if (!token) {
+    aggScriviStato('Per aggiornare da qui serve un token GitHub su questo dispositivo (una volta sola).', true);
+    aggToken.open = true;
+    aggTokenInput.focus();
+    return;
+  }
+  aggBtn.disabled = true;
+  aggScriviStato('⏳ Avvio in corso…');
+  const avvioMs = Date.now();
+  try {
+    const r = await ghAvviaAggiornamento(token);
+    if (!r.ok) {
+      aggScriviStato('❌ ' + r.errore, true);
+      if (r.status === 401 || r.status === 403 || r.status === 404) aggToken.open = true;
+      return;
+    }
+    aggScriviStato(ghStatoEsecuzione(null).testo);
+    await aggSegui(token, avvioMs);
+  } finally {
+    aggBtn.disabled = false;
+  }
+});
+
+aggMostraStatoToken();
 
 // Filtro "segnalazioni della ricetta": testi (medico, farmaci) nel # messo
 // dall'avviso FOFI dell'app. Stessa ricerca dell'avviso (cercaVoci), stesso
