@@ -26,6 +26,7 @@ const REGOLE_PRESCRIZIONE = [
 {"tipo":"dpc","farmaci":["OBODENCE"],"regola":"Il nuovo farmaco biosimilare OBODENCE (a base di denosumab) è inserito nell'elenco A DPC. Dispensare tramite canale DPC.","dal":"08/06/2026","estratto":"Viene inserito in elenco A il nuovo farmaco biosimilare aggiudicatario di gara OBODENCE*SC 1 SIR 60 MG 1ML AIC 051989010.","fonte":"circ FF.Lig 0053 del 08-06-26 DPC. Aggiornamento elenco A dal 08-06-2026","d":"08/06/2026","k":"<MI1P293MB02152EA062E96F1241AE4863D71C2@MI1P293MB0215.ITAP293.PROD.OUTLOOK.COM>"},
 {"tipo":"dpc","farmaci":["MOUNJARO"],"regola":"I dosaggi 15MG e 12,5MG del medicinale MOUNJARO (a base di tirzepatide) sono inseriti nell'elenco A DPC. Precedentemente erano in distribuzione diretta esclusiva.","dal":"08/06/2026","estratto":"Inoltre, vengono inseriti nell’elenco A i seguenti ulteriori dosaggi del medicinale MOUNJARO (a base di tirzepatide), fino a ieri in distribuzione diretta esclusiva","fonte":"circ FF.Lig 0053 del 08-06-26 DPC. Aggiornamento elenco A dal 08-06-2026","d":"08/06/2026","k":"<MI1P293MB02152EA062E96F1241AE4863D71C2@MI1P293MB0215.ITAP293.PROD.OUTLOOK.COM>"},
 {"tipo":"nota_aifa","farmaci":["Inibitori di Pompa Protonica (IPP)","ASA","clopidogrel","prasugrel","ticagrelor"],"regola":"La rimborsabilità SSN degli IPP in prevenzione primaria è prevista per pazienti in trattamento con doppia antiaggregazione (ASA a basse dosi + altro antiaggregante) solo in presenza di alto rischio di sanguinamento/perforazione gastrointestinale e/o età ≥65 anni.","dal":"01/06/2026","estratto":"Secondo Nota N01, la rimborsabilità in prevenzione primaria degli IPP è prevista in un paziente in trattamento con doppia antiaggregazione solo in presenza di una condizione di alto rischio di sanguinamento o perforazione gastrointestinale e/o un’età ≥65 anni.","fonte":"Nota AIFA N01: approfondimenti. AIFA renede disponibili informazioni sull'applicazione della nota","d":"17/06/2026","k":"<MI1P293MB0215D0BFCFF0597991CD814BD7E42@MI1P293MB0215.ITAP293.PROD.OUTLOOK.COM>"},
+{"tipo":"riclassificazione","farmaci":["Omega-3"],"regola":"Riclassificazione in fascia C dei farmaci contenenti Omega-3 precedentemente a carico del SSN. Vendita a totale carico del cittadino.","dal":"01/01/2027","estratto":"il CdA di AIFA ha approvato, con efficacia dal 1° gennaio 2027, la riclassificazione in fascia C dei farmaci contenenti il principio attivo Omega-3","fonte":"circ FF.Lig 0111 del 16-12-26 Riclassificazione Omega-3 in FASCIA C","d":"16/12/2026","k":"<MI1P293MB0489DE15E5EA3E043C710A3DD75E2@MI1P293MB0489.ITAP293.PROD.OUTLOOK.COM>"},
 ];
 // Message-ID delle mail già lette (con o senza regole): non si rileggono.
 const REGOLE_ESAMINATE = [
@@ -123,4 +124,7 @@ const REGOLE_ESAMINATE = [
 "<4UX71KWBVUU4.X8R8TZ1AHXZJ2@2de1e40a8ecd>",
 "<MI1P293MB0489E1568B8082FEA3463EA6D7442@MI1P293MB0489.ITAP293.PROD.OUTLOOK.COM>",
 "<KT3NBAPG1VU4.LO7YR03H3T3S3@78c62dc7b0b0>",
+"<V7XWE5YZ2VU4.QXNU3YIYT4ZA2@5789e4bb8513>",
+"<MI1P293MB0232D1280FB073D48F1F40E5B75F2@MI1P293MB0232.ITAP293.PROD.OUTLOOK.COM>",
+"<MI1P293MB0489DE15E5EA3E043C710A3DD75E2@MI1P293MB0489.ITAP293.PROD.OUTLOOK.COM>",
 ];
