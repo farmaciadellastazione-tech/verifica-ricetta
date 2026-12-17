@@ -1,6 +1,6 @@
 // Banca dati FOFI — circolari falsificazioni/furti ricette 2025-2026
 // Estratto da index.html per manutenibilita'. Variabile globale FOFI_DB consumata dall'inline script principale.
-const FOFI_DB_AGGIORNATA = "15/12/2026";
+const FOFI_DB_AGGIORNATA = "17/12/2026";
 const FOFI_DB = [
 {"n":15373,"t":["T"],"tx":"furto del timbro personale della DOTT.SSA FEDERICA DESOGUS, n. ordine dei medici 11355, codice regionale 7533, MEDICO Regione Autonoma della Sardegna.","m":["FEDERICA DESOGUS"],"f":[]},
 {"n":15375,"t":["F"],"tx":"falsificazione di ricetta medica di “DUROGESIC 100 mcg/h cerotti” a firma del dr. RUGGERO GATTI, Direttore del Servizio dipendenze dell’ASL CN2.","m":[],"f":["DUROGESIC"]},
@@ -237,5 +237,7 @@ const FOFI_DB = [
 {"n":16190,"t":["F","T"],"tx":"falsificazione del timbro e di ricette emesse a nome della Dr.ssa BERTA MARCHER, MMG zona Brunico, iscritta all’OMCeO di Bolzano n. 03624. Si ricorda che nel mese di settembre era stata segnalata la falsificazione di ricette a nome di Maria Marcher, non iscritta ad alcun Ordine (cfr. circolare federale n. 16076 del 22 settembre 2026).","m":[],"f":[],"d":"04/12/2026"},
 {"n":16194,"t":["F"],"tx":"FALSIFICAZIONE di una RICETTA BIANCA del farmaco DEPALGOS, a nome della Dr.ssa MANAR LA MATTINA- Medico del servizio di continuità assistenziale dell’ASL CN1.","m":[],"f":[],"d":"09/12/2026"},
 {"n":null,"t":["T"],"tx":"dott.ssa COLOMBOTTO ROSSO Daria - smarrimento timbro","m":[],"f":[],"src":"Federfarma SP","d":"14/12/2026","k":"<MI1P293MB0489C7CA29AD5FA3B0386705D7502@MI1P293MB0489.ITAP293.PROD.OUTLOOK.COM>","ocr":"Oggetto: Smarrimento o furto timbro di reparto\nSi trasmette, per opportuna conoscenza e per gli adempimenti di competenza, l'acciusa copia della\ndenuncia presentata alla stazione Carabinieri di Genova San Martino, riguardante lo smarrimento o furto di\nun timbro ospedaliero relativo alla Dott.ssa COLOMBOTTO ROSSO DARIA, OMGE 16002 che presta\nservizio presso lo scrivente Policlinico."},
-{"n":16206,"t":["T"],"tx":"smarrimento del timbro ospedaliero della Dr.ssa COLOMBOTTO ROSSO DARIA, che presta servizio presso l’Ospedale Policlinico San Martino di Genova.","m":[],"f":[],"d":"15/12/2026"}
+{"n":16206,"t":["T"],"tx":"smarrimento del timbro ospedaliero della Dr.ssa COLOMBOTTO ROSSO DARIA, che presta servizio presso l’Ospedale Policlinico San Martino di Genova.","m":[],"f":[],"d":"15/12/2026"},
+{"n":16208,"t":["T"],"tx":"FURTO del TIMBRO e di RICETTARI SSN REGIONE PIEMONTE del Dr. GIUSEPPE FALLICA – Medico Chirurgo ASL CN1.","m":[],"f":[],"d":"17/12/2026"},
+{"n":16210,"t":["T"],"tx":"smarrimento del timbro della Dr.ssa STRETTOMAGRO SARA, iscritta all’Ordine dei Medici della Provincia di Perugia.","m":[],"f":[],"d":"17/12/2026"}
 ];
