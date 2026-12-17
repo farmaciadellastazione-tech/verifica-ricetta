@@ -411,3 +411,28 @@ describe('trattamentoCircolare — Gemini e/o avviso da valutare a mano', () => 
       expect(circolareDaValutare(s), s).toBe(false);
   });
 });
+
+// Review PR #36 (17/12/2026): la 270 "Notizie inerenti il servizio farmaceutico"
+// (anticipazioni Farma 7, allegato .docx) conteneva la riclassificazione di
+// Exdensur in A/RRL PT-PHT, ma l'oggetto generico la faceva scartare.
+describe('circolarePertinente — notizie sul servizio farmaceutico (Farma 7)', () => {
+  it('la 270 va letta', () => {
+    expect(circolarePertinente('270 -RRS-NOTIZIE INERENTI IL SERVIZIO FARMACEUTICO')).toBe(true);
+    expect(circolarePertinente('Notizie inerenti il Servizio Farmaceutico')).toBe(true);
+    expect(trattamentoCircolare('270 -RRS-NOTIZIE INERENTI IL SERVIZIO FARMACEUTICO')).toEqual({ gemini: true, avviso: false });
+  });
+  it('le altre circolari dello stesso giorno restano escluse', () => {
+    for (const s of [
+      '266 -RRS-REVOCHE AIC E AIP SPECIALITÀ MEDICINALI - ANTICIPAZIONI AIFA',
+      '269 - RRS - MONACOLINA DA RISO ROSSO FERMENTATO - DIVIETO DI UTILIZZO NEGLI INTEGRATORI ALIMENTARI',
+      '268  -VA-“IL FUTURO È DEI BAMBINI” 2027. RACCOLTA FONDI PER RICERCA SU TUMORI PEDIATRICI INIZIATIVA FONDAZIONE VERONESI-FEDERFARMA. INVITO AD ADERIRE',
+      'circ FF.Lig 0112 del 16-12-26 Aggiornamento valori di rimborso regionali dal 17 dicembre 2026',
+    ]) expect(circolarePertinente(s), s).toBe(false);
+  });
+  it('nel prompt: da questi elenchi misti solo i cambi di classe o di regime', () => {
+    const p = promptEstrazione('x', 'y').toLowerCase();
+    expect(p).toContain('immissioni in commercio');
+    expect(p).toContain('cessazion');
+    expect(p).toMatch(/titolare|distributore|concessionari/);
+  });
+});
