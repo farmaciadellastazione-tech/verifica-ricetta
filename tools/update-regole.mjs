@@ -35,6 +35,7 @@ const {
 } = require(resolve(ROOT, 'regole-core.js'));
 const { dataDMY } = require(resolve(ROOT, 'fofi-match.js'));
 const { isEnoxaparina } = require(resolve(ROOT, 'canale-eparine.js'));
+const { extractPdfLinks } = require(resolve(ROOT, 'fofi-avvisi.js'));
 
 const MITTENTI = ['federfarmalaspezia.it', 'fofiruf.it'];
 const MODELLI = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
@@ -52,6 +53,23 @@ export function caricaRegole(src) {
 // mail: non conta come contenuto.
 export function corpoUtile(text) {
   return String(text || '').split(/(?:^|\n)\s*\[cid:|(?:^|\n)C\.so Nazionale 222/)[0].trim();
+}
+
+// PDF linkati (rufblob) nel corpo della mail: l'Ordine non li allega (17/12/2026,
+// "Trasmissione Circolari REGIONE LIGURIA"). Un link non scaricabile si salta
+// con un avviso: non deve bloccare la lettura del resto della mail.
+export async function allegatiDaLink(html, tmp, scarica = fetch) {
+  const letti = [];
+  for (const { url } of extractPdfLinks(html || '')) {
+    try {
+      const r = await scarica(url);
+      if (!r.ok) { console.warn(`[Regole] PDF non scaricabile (${r.status}): ${url}`); continue; }
+      letti.push(allegatoToText(Buffer.from(await r.arrayBuffer()), 'link.pdf', tmp));
+    } catch (err) {
+      console.warn(`[Regole] PDF non scaricabile (${err.message}): ${url}`);
+    }
+  }
+  return letti;
 }
 
 async function chiamaGemini(prompt, apiKey) {
@@ -200,7 +218,8 @@ async function aggiorna(giorni) {
         const parsed = await scaricaMail(client, uid);
         if (!parsed) continue;
         const allegati = (parsed.attachments || []).filter(a => /\.(pdf|docx)$/i.test(a.filename || ''));
-        const letti = allegati.map(a => allegatoToText(a.content, a.filename, tmp));
+        const letti = allegati.map(a => allegatoToText(a.content, a.filename, tmp))
+          .concat(await allegatiDaLink(parsed.html || parsed.textAsHtml || '', tmp));
         const testoAllegati = letti.map(l => [l.testo, l.ocr].filter(Boolean).join('\n')).join('\f').trim();
         const testo = [corpoUtile(parsed.text), testoAllegati].filter(Boolean).join('\n\n').slice(0, MAX_CARATTERI_TESTO);
         if (testo.replace(/\s+/g, ' ').length < MIN_CARATTERI_TESTO) {

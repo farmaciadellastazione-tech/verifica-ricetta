@@ -436,3 +436,16 @@ describe('circolarePertinente — notizie sul servizio farmaceutico (Farma 7)', 
     expect(p).toMatch(/titolare|distributore|concessionari/);
   });
 });
+
+// 17/12/2026: l'Ordine inoltra le circolari della Regione Liguria con oggetto
+// generico ("Trasmissione Circolari REGIONE LIGURIA"): dentro c'era la nota
+// sul denosumab in DPC (prot. 0623149) ed era stata scartata.
+describe('circolarePertinente — trasmissione circolari della Regione', () => {
+  it('legge le circolari regionali inoltrate dall\'Ordine', () => {
+    expect(trattamentoCircolare('Trasmissione Circolari  REGIONE LIGURIA')).toEqual({ gemini: true, avviso: false });
+    expect(circolarePertinente('Trasmissione circolare Regione Liguria')).toBe(true);
+  });
+  it('le segnalazioni FOFI dell\'Ordine restano fuori (le gestisce la pipeline FOFI)', () => {
+    expect(circolarePertinente('Circolare FOFI  : Furti/Smarrimenti/Falsificazioni')).toBe(false);
+  });
+});

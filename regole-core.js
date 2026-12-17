@@ -20,7 +20,9 @@ const TIPI_REGOLA = {
 // "Notizie inerenti il servizio farmaceutico" (anticipazioni Farma 7): elenco
 // misto nell'allegato .docx che puo' contenere riclassificazioni (review PR #36,
 // 17/12/2026: la 270 riclassificava Exdensur ed era stata scartata).
-const _PERTINENTE = /\bAIFA\b|\bnot[ae]\s+(aifa\s+)?\d|riclassific|\bclasse\s+[ACH]\b|\bfascia\s+[ACH]\b|\bDPC\b|\bPHT\b|modalit[aà]\s+di\s+(prescrizione|erogazione)|\berogazione\b|regime\s+di\s+fornitura|piano\s+terapeutico|notizie\s+inerenti\s+il\s+servizio\s+farmaceutico/i;
+// "Trasmissione Circolari REGIONE LIGURIA" (Ordine SP, 17/12/2026): note regionali
+// su DPC e prescrizione, es. denosumab per principio attivo (prot. 0623149).
+const _PERTINENTE = /\bAIFA\b|\bnot[ae]\s+(aifa\s+)?\d|riclassific|\bclasse\s+[ACH]\b|\bfascia\s+[ACH]\b|\bDPC\b|\bPHT\b|modalit[aà]\s+di\s+(prescrizione|erogazione)|\berogazione\b|regime\s+di\s+fornitura|piano\s+terapeutico|notizie\s+inerenti\s+il\s+servizio\s+farmaceutico|trasmissione\s+circolar[ei]\s+(della\s+)?regione/i;
 const _ESCLUSA = /vaccin|valori\s+di\s+rimborso|\bECM\b|\bcorso\b|prelievi|riepilogo|segnalazion|falsificat|furto|smarriment|ritiro\s+lott|revoc|decadenz/i;
 
 // Logistica DPC e carenze (lettura 365 gg, PR #28: 20 regole inutili su 49):
