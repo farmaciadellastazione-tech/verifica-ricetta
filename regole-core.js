@@ -17,7 +17,12 @@ const TIPI_REGOLA = {
 };
 
 // Oggetto della mail → vale la pena farla leggere a Gemini?
-const _PERTINENTE = /\bAIFA\b|\bnot[ae]\s+(aifa\s+)?\d|riclassific|\bclasse\s+[ACH]\b|\bfascia\s+[ACH]\b|\bDPC\b|\bPHT\b|modalit[aà]\s+di\s+(prescrizione|erogazione)|\berogazione\b|regime\s+di\s+fornitura|piano\s+terapeutico/i;
+// "Notizie inerenti il servizio farmaceutico" (anticipazioni Farma 7): elenco
+// misto nell'allegato .docx che puo' contenere riclassificazioni (review PR #36,
+// 17/12/2026: la 270 riclassificava Exdensur ed era stata scartata).
+// "Trasmissione Circolari REGIONE LIGURIA" (Ordine SP, 17/12/2026): note regionali
+// su DPC e prescrizione, es. denosumab per principio attivo (prot. 0623149).
+const _PERTINENTE = /\bAIFA\b|\bnot[ae]\s+(aifa\s+)?\d|riclassific|\bclasse\s+[ACH]\b|\bfascia\s+[ACH]\b|\bDPC\b|\bPHT\b|modalit[aà]\s+di\s+(prescrizione|erogazione)|\berogazione\b|regime\s+di\s+fornitura|piano\s+terapeutico|notizie\s+inerenti\s+il\s+servizio\s+farmaceutico|trasmissione\s+circolar[ei]\s+(della\s+)?regione/i;
 const _ESCLUSA = /vaccin|valori\s+di\s+rimborso|\bECM\b|\bcorso\b|prelievi|riepilogo|segnalazion|falsificat|furto|smarriment|ritiro\s+lott|revoc|decadenz/i;
 
 // Logistica DPC e carenze (lettura 365 gg, PR #28: 20 regole inutili su 49):
@@ -158,6 +163,7 @@ function promptEstrazione(oggetto, testo) {
 - "dpc": inserimento o uscita di un medicinale dalla Distribuzione Per Conto regionale, o cambio del canale di erogazione (DPC / convenzionata).
 NON estrarre: carenze e disponibilita' di magazzino, prezzi, valori di rimborso, ritiri di lotti, revoche AIC, vaccini, corsi, aspetti amministrativi o contabili.
 NON estrarre nemmeno la LOGISTICA DPC, che non cambia il controllo della ricetta: ministock, inventari, ordini e resi ai depositi, contingentamenti (n. confezioni per ricetta), allocazioni ed evasioni, prodotti ad esaurimento scorte, indirizzi PEC e procedure di addebito, segnalazione difetti, proroghe di accordi, farmaci alternativi acquistati per una carenza, istruzioni sul gestionale (GOpen/GopenDPC). Per la DPC estrai SOLO quali medicinali ENTRANO o ESCONO dall'elenco DPC (o passano a distribuzione diretta), con la data.
+Se la circolare e' un ELENCO MISTO di notizie (es. "Notizie inerenti il servizio farmaceutico", comunicazioni delle aziende), estrai SOLO i cambi di classe o di regime di fornitura di medicinali gia' in commercio. NON estrarre: nuove immissioni in commercio (anche se indicano la classe), cessazioni di commercializzazione, cambi di titolare, concessionario o distributore, carenze e ripristini.
 NON ripetere regole transitorie gia' concluse (es. periodo di tolleranza di 30 giorni dopo un'abrogazione).
 
 Per ogni regola restituisci:

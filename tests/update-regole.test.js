@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { readFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { caricaRegole, corpoUtile, esaminaCircolare } from '../tools/update-regole.mjs';
+import { caricaRegole, corpoUtile, esaminaCircolare, allegatiDaLink } from '../tools/update-regole.mjs';
 import { regoleToDbFile } from '../regole-core.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -58,5 +59,41 @@ describe('esaminaCircolare — a Gemini va la chiave API, non il Message-ID', ()
     const r = await esaminaCircolare({ ...base, regoleEsistenti: prima.regole, gemini: async () => RISPOSTA_LEVOTUSS });
     expect(r.regole).toEqual([]);
     expect(r.scartate[0].problemi.join()).toMatch(/già presente/);
+  });
+});
+
+// 17/12/2026: l'Ordine non allega i PDF ma li linka (rufblob) nel corpo della
+// mail. Prima la pipeline regole leggeva solo gli allegati MIME.
+describe('allegatiDaLink — PDF linkati nel corpo della mail', () => {
+  const PDF = readFileSync(resolve(ROOT, 'tests/fixtures/regole/regione-denosumab-dpc.pdf'));
+  const URL1 = 'https://rufblob.blob.core.windows.net/rufpublic/attachment38559e7e-8c4c-4693-9cb5-0ac46ea36ddc.pdf';
+  const URL2 = 'https://rufblob.blob.core.windows.net/rufpublic/attachment599b3ee7-9611-47f8-bf9c-bcccfc956d86.pdf';
+  const html = `<p>Allegati</p><a href="${URL1}">Prot-2026-0623149-biosimilari DPC.pdf (Url: ${URL1})</a>`
+    + `<a href="${URL2}">Prot-2026-0614174-circolare dematerializzata stupe-1.pdf</a>`;
+  const tmp = mkdtempSync(join(tmpdir(), 'regole-test-'));
+
+  it('scarica i PDF linkati e ne estrae il testo', async () => {
+    const chiesti = [];
+    const scarica = async u => { chiesti.push(u); return { ok: true, status: 200, arrayBuffer: async () => PDF }; };
+    const letti = await allegatiDaLink(html, tmp, scarica);
+    expect(chiesti).toEqual([URL1, URL2]);
+    expect(letti).toHaveLength(2);
+    expect(letti[0].testo).toMatch(/denosumab 60 mg\/ml/);
+  });
+
+  it('un link non scaricabile si salta senza bloccare gli altri', async () => {
+    const scarica = async u => u === URL1
+      ? { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) }
+      : { ok: true, status: 200, arrayBuffer: async () => PDF };
+    const letti = await allegatiDaLink(html, tmp, scarica);
+    expect(letti).toHaveLength(1);
+    const errore = async () => { throw new Error('rete assente'); };
+    expect(await allegatiDaLink(html, tmp, errore)).toEqual([]);
+  });
+
+  it('senza link non scarica nulla', async () => {
+    const scarica = async () => { throw new Error('non doveva scaricare'); };
+    expect(await allegatiDaLink('<p>nessun allegato</p>', tmp, scarica)).toEqual([]);
+    expect(await allegatiDaLink(undefined, tmp, scarica)).toEqual([]);
   });
 });
