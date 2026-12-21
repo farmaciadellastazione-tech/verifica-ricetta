@@ -132,7 +132,7 @@
 <script src="farmaci-core.js"></script>
 <script>
 // ─── Versioning (allineato a index.html) ──────────────────────────────
-const APP_BUILD = 181;
+const APP_BUILD = 182;
 const APP_BUILD_DATE = '21/12/2026';
 document.getElementById('app-version').textContent = `Build ${APP_BUILD} · ${APP_BUILD_DATE}`;
 
@@ -173,7 +173,8 @@ function capitalizza(t) {
 let ricerca = null;
 let richiestaN = 0; // scarta le risposte di ricerche superate dalla digitazione
 
-async function cerca(input, { dosaggio = '', nota = '' } = {}) {
+// letto: cosa ha letto la foto (forma e confezione scelgono la forma giusta).
+async function cerca(input, { dosaggio = '', nota = '', letto = null } = {}) {
   const testo = farmaciTestoRicerca(input);
   const n = ++richiestaN;
   altriBtn.style.display = 'none';
@@ -187,7 +188,7 @@ async function cerca(input, { dosaggio = '', nota = '' } = {}) {
   try {
     const r = await farmaciCercaAifa(testo);
     if (n !== richiestaN) return null;
-    ricerca = { ...r, dosaggio, nota, tutte: false };
+    ricerca = { ...r, dosaggio, nota, letto, tutte: false };
     render();
     return r;
   } catch (e) {
@@ -263,7 +264,10 @@ function render() {
   const { prodotti, testo, nota, troncato } = ricerca;
   // Doppioni gia' uniti (farmaciCercaAifa); qui le forme con tutte le parole
   // cercate prima, le altre dietro il pulsante.
-  const { pertinenti, altri } = farmaciPertinenti(prodotti, testo);
+  // Dopo una foto con la forma letta ("Aulin bustine"): prima quella forma.
+  const { pertinenti, altri } = ricerca.letto && (ricerca.letto.forma || ricerca.letto.confezione)
+    ? farmaciPertinentiFoto(prodotti, ricerca.letto)
+    : farmaciPertinenti(prodotti, testo);
   const visibili = ricerca.tutte ? [...pertinenti, ...altri] : pertinenti;
   const lista = farmaciOrdinaPerDosaggio(visibili, ricerca.dosaggio);
   const forme = n => (n === 1 ? '1 forma' : `${n} forme`);
@@ -379,15 +383,16 @@ fotoInput.addEventListener('change', async () => {
       scriviStato('Non sono riuscito a leggere il nome del farmaco: riprova con una foto più vicina e a fuoco, oppure scrivilo.', true);
       return;
     }
-    const descr = [letto.nome, letto.dosaggio].filter(Boolean).join(' ') || letto.principio_attivo;
+    const descr = [letto.nome || letto.principio_attivo, letto.dosaggio, letto.forma].filter(Boolean).join(' ')
+      + (letto.confezione ? ` (${letto.confezione})` : '');
     const nota = `📷 Letto dalla foto: <b>${escHtml(descr)}</b>${letto.aic ? ` (AIC ${escHtml(letto.aic)})` : ''}`;
     const testo = farmaciRicercaDaFoto(letto);
     qInput.value = testo;
-    let r = await cerca(testo, { dosaggio: letto.dosaggio, nota });
+    let r = await cerca(testo, { dosaggio: letto.dosaggio, nota, letto });
     // AIC letto male o non trovato: riprovo con il nome.
     if (r && !r.prodotti.length && letto.aic && (letto.nome || letto.principio_attivo)) {
       qInput.value = letto.nome || letto.principio_attivo;
-      r = await cerca(qInput.value, { dosaggio: letto.dosaggio, nota: nota + ' — AIC non trovato, cerco per nome' });
+      r = await cerca(qInput.value, { dosaggio: letto.dosaggio, nota: nota + ' — AIC non trovato, cerco per nome', letto });
     }
   } catch (e) {
     console.warn('[Verifica] lettura foto:', e);

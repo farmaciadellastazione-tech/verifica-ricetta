@@ -16,7 +16,8 @@ const {
   farmaciTestoRicerca, farmaciUrlRicerca, farmaciSezioneStupefacenti, farmaciClasse,
   prodottiDaRispostaAifa, farmaciRicetta, farmaciEsitoConfezione, farmaciTestoDpc,
   farmaciRaggruppa, farmaciCercaAifa, farmaciDaFoto, farmaciRicercaDaFoto,
-  farmaciOrdinaPerDosaggio, farmaciPertinenti, farmaciSoloAic, cercaDpc, contingentato, elencoDpc,
+  farmaciOrdinaPerDosaggio, farmaciPertinenti, farmaciSoloAic, farmaciPertinentiFoto, FARMACI_PROMPT_FOTO,
+  cercaDpc, contingentato, elencoDpc,
 } = globalThis;
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -362,6 +363,45 @@ describe('foto della confezione', () => {
     expect(ord).toHaveLength(pp.length);
     expect(farmaciOrdinaPerDosaggio(pp, '')).toBe(pp);
     expect(farmaciOrdinaPerDosaggio(prodotti('xanax'), '0,5 mg')[0].forma).toMatch(/^0\.5 mg/);
+  });
+});
+
+// Richiesta del 21/12/2026: dalla foto leggere anche la forma farmaceutica, cosi'
+// l'Aulin in bustine non si confonde con il gel (regimi diversi: granulato RNR,
+// gel SOP). L'AIFA scrive "GRANULATO" nella forma e "BUSTINE" solo nella confezione.
+describe('foto: forma farmaceutica letta (Aulin bustine, non gel)', () => {
+  const aulin = () => prodotti('aulin');
+  const forme = r => r.pertinenti.map(p => p.formaFarmaceutica);
+
+  it('Gemini restituisce anche forma e confezione', () => {
+    const l = farmaciDaFoto('{"nome":"Aulin","dosaggio":"100 mg","aic":"","principio_attivo":"nimesulide","forma":" granulato per sospensione orale ","confezione":"30 bustine"}');
+    expect(l).toMatchObject({ nome: 'Aulin', forma: 'granulato per sospensione orale', confezione: '30 bustine' });
+    expect(FARMACI_PROMPT_FOTO).toMatch(/"forma"/);
+    expect(FARMACI_PROMPT_FOTO).toMatch(/"confezione"/);
+  });
+
+  it('granulato per sospensione orale, 30 bustine -> solo il granulato in cima', () => {
+    const r = farmaciPertinentiFoto(aulin(), { nome: 'Aulin', dosaggio: '100 mg', forma: 'granulato per sospensione orale', confezione: '30 bustine' });
+    expect(forme(r)).toEqual(['Granulato']);
+    expect(r.altri.map(p => p.formaFarmaceutica).sort()).toEqual(['Compressa', 'Gel']);
+  });
+
+  it('solo "bustine" (scritto sulla confezione): granulato', () => {
+    expect(forme(farmaciPertinentiFoto(aulin(), { nome: 'Aulin', forma: 'bustine' }))).toEqual(['Granulato']);
+  });
+
+  it('gel -> gel (senza ricetta); compresse -> compressa', () => {
+    const gel = farmaciPertinentiFoto(aulin(), { nome: 'Aulin', forma: 'gel', confezione: 'tubo da 50 g' });
+    expect(forme(gel)).toEqual(['Gel']);
+    expect(farmaciRaggruppa(gel.pertinenti[0], DPC).gruppi[0].esito.ricetta.livello).toBe('no');
+    expect(forme(farmaciPertinentiFoto(aulin(), { nome: 'Aulin', forma: 'compresse' }))).toEqual(['Compressa']);
+  });
+
+  it('forma non letta o che non corrisponde a nulla: tutte le forme', () => {
+    const pp = aulin();
+    expect(farmaciPertinentiFoto(pp, { nome: 'Aulin' })).toEqual({ pertinenti: pp, altri: [] });
+    expect(farmaciPertinentiFoto(pp, { nome: 'Aulin', forma: 'sciroppo' })).toEqual({ pertinenti: pp, altri: [] });
+    expect(farmaciPertinentiFoto(pp, null)).toEqual({ pertinenti: pp, altri: [] });
   });
 });
 
