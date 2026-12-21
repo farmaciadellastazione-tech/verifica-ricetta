@@ -266,9 +266,16 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
     const t = dpc.cerca(riga);
     if (t) {
       const cont = dpc.contingentato ? dpc.contingentato(riga) : null;
+      // confezioneEsaurimento: la confezione stessa e' "ad esaurimento scorte"
+      // nell'elenco (Xarelto, 21/12/2026) anche se il principio attivo resta in
+      // DPC con altri marchi (inDistribuzione).
+      const confezione = t.livello === 'aic';
       dpcEsito = {
-        confezione: t.livello === 'aic',
+        confezione,
         esaurimento: Boolean(t.esaurimento),
+        confezioneEsaurimento: confezione && Boolean(t.voci[0].esaurimento),
+        inDistribuzione: [...new Set((t.inDistribuzione || []).map(v => v.specialita || v.nome || '').filter(Boolean))].slice(0, 3),
+        principio: (t.principio || '').toLowerCase(),
         contingentato: cont ? cont.nome : '',
       };
     }
@@ -280,10 +287,18 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
 function farmaciTestoDpc(dpc, regione) {
   if (!dpc) return '';
   const r = regione ? ` ${regione}` : '';
-  let t = dpc.confezione
-    ? `In DPC${r}: confezione nell'elenco regionale. Su ricetta SSN si eroga in distribuzione per conto.`
-    : `Principio attivo in DPC${r}: su ricetta SSN si eroga in distribuzione per conto (questa confezione non è nell'elenco: verificare il marchio).`;
-  if (dpc.esaurimento) t += ' Ad esaurimento scorte.';
+  let t;
+  if (dpc.confezioneEsaurimento) {
+    t = `In DPC${r} solo fino a esaurimento scorte: confezione in uscita dalla DPC; su ricetta SSN si eroga in DPC solo se ancora disponibile su GopenDPC.`;
+    if (!dpc.esaurimento && dpc.principio) {
+      t += ` Il ${dpc.principio} resta in DPC${dpc.inDistribuzione && dpc.inDistribuzione.length ? ' con ' + dpc.inDistribuzione.join(', ') : ''}.`;
+    }
+  } else {
+    t = dpc.confezione
+      ? `In DPC${r}: confezione nell'elenco regionale. Su ricetta SSN si eroga in distribuzione per conto.`
+      : `Principio attivo in DPC${r}: su ricetta SSN si eroga in distribuzione per conto (questa confezione non è nell'elenco: verificare il marchio).`;
+    if (dpc.esaurimento) t += ' Ad esaurimento scorte.';
+  }
   if (dpc.contingentato) t += ` Contingentato: al massimo una confezione per ricetta (${dpc.contingentato}).`;
   return t;
 }
@@ -454,9 +469,135 @@ function farmaciOrdinaPerDosaggio(prodotti, dosaggio) {
     .sort((a, b) => a.k - b.k || a.i - b.i).map(o => o.p);
 }
 
+// ── Adempimenti del farmacista ───────────────────────────────────────────
+// Richiesta del 21/12/2026. Ogni voce: { testo, fonte, tipo } con tipo
+// 'obbligo' (norma), 'buona-pratica' (scelta dell'utente: data e timbro su
+// RR/RNR comuni, non previsti dal D.Lgs. 219/2006), 'ssn' (solo su ricetta SSN),
+// 'nota'. Fonti verificate il 21/12/2026: art. 88-94 D.Lgs. 219/2006 su
+// Normattiva; art. 43, 45, 60 DPR 309/90 e riepilogo Federfarma "Medicinali
+// stupefacenti - Riepilogo normativa e adempimenti" (Drive). Il prezzo
+// praticato va annotato solo sulle preparazioni magistrali: qui non compare.
+// L'elenco non copre tutti i casi (preparazioni magistrali, veterinaria,
+// requisiti della ricetta SSN): lo dice la pagina.
+const _FAR_FONTI = {
+  art88: 'art. 88 c. 3 D.Lgs. 219/2006',
+  art89: 'art. 89 c. 3 D.Lgs. 219/2006',
+  art92: 'art. 92 D.Lgs. 219/2006',
+  art93: 'art. 93 D.Lgs. 219/2006',
+  art94: 'art. 94 D.Lgs. 219/2006',
+  ricalco: 'art. 43 DPR 309/90; DM 10/03/2006',
+  documentoRicalco: 'DM 10/03/2006; riepilogo Federfarma stupefacenti',
+  art45c3: 'art. 45 c. 3 DPR 309/90',
+  art45c4: 'art. 45 c. 4 DPR 309/90',
+  art45c5: 'art. 45 c. 5 DPR 309/90',
+  art45c6bis: 'art. 45 c. 6-bis DPR 309/90',
+  art45c10bis: 'art. 45 c. 10-bis DPR 309/90',
+  art60: 'art. 60 DPR 309/90',
+  federfarma: 'riepilogo Federfarma stupefacenti',
+  buonaPratica: 'buona pratica (non prevista dal D.Lgs. 219/2006)',
+  dem: 'ricetta dematerializzata: DM 2/11/2011 (NRE) e DM 30/12/2020 (NRBE)',
+  demStupe: 'circ. Federfarma 245 e 249/2026',
+  aifaPt: 'AIFA: piano terapeutico previsto per la confezione',
+  dpc: 'elenco DPC della Regione',
+};
+
+function _farAdempimentiStupefacente(s) {
+  const F = _FAR_FONTI;
+  const a = (testo, fonte, tipo = 'obbligo') => ({ testo, fonte, tipo });
+  const dataTimbro = fonte => a('Annotare la data di spedizione e apporre il timbro della farmacia.', fonte);
+  const frazionata = a('Consegna ridotta o frazionata (su richiesta del cliente): annotare sulla ricetta le confezioni consegnate e, se la consegna è ridotta, avvisare il medico.', F.art45c10bis);
+  const dem = a('Ricetta bianca dematerializzata (ammessa per le sez. B–E dal 23/11/2026): conservazione e annotazioni sul Sistema TS, tramite il gestionale.', F.demStupe, 'nota');
+  if (s.sezione === 'A') return [
+    a('Controllare la ricetta a ricalco: un solo medicinale e al massimo 30 giorni di terapia (allegato III-bis: fino a 2 medicinali o 2 dosaggi).', F.ricalco),
+    a('Chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento.', F.documentoRicalco),
+    dataTimbro(F.art45c3),
+    a('Scaricare la confezione sul registro di entrata e uscita stupefacenti.', F.art60),
+    a('Conservare l\'originale della ricetta 2 anni dall\'ultima registrazione sul registro (ricetta SSN: copia o fotocopia con la data di spedizione).', F.art45c5),
+    a('Consegnare all\'assistito la «copia assistito/prescrittore»; sulla ricetta SSN inviare la «copia SSN».', F.federfarma),
+    frazionata,
+  ];
+  if (s.sezione === 'B' || s.sezione === 'C') return [
+    a('Ritirare la ricetta (non ripetibile, valida 30 giorni).', F.art45c4),
+    dataTimbro(F.art45c4),
+    a('Scaricare la confezione sul registro di entrata e uscita stupefacenti.', F.art60),
+    a('Conservare la ricetta 2 anni dall\'ultima registrazione sul registro (ricetta SSN: copia o fotocopia con la data di spedizione).', F.art45c5),
+    a('Niente documento di chi ritira.', F.federfarma, 'nota'),
+    frazionata,
+    dem,
+  ];
+  if (s.sezione === 'D') {
+    const out = [
+      a('Ritirare la ricetta (non ripetibile, valida 30 giorni).', F.federfarma),
+      dataTimbro(F.federfarma),
+    ];
+    if (s.documento) {
+      out.push(a('Chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento (sostanza entrata in sez. D dopo il 15/06/2009).', F.art45c6bis));
+      out.push(a('Conservare la ricetta 2 anni dalla data di spedizione.', F.art45c6bis));
+    } else {
+      out.push(a('Conservare la ricetta 6 mesi dalla data di spedizione.', F.federfarma));
+      out.push(a('Niente documento di chi ritira (sostanza in sez. D da prima del 15/06/2009).', F.art45c6bis, 'nota'));
+    }
+    out.push(a('Niente registro di entrata e uscita (solo sez. A, B e C).', F.art60, 'nota'), frazionata, dem);
+    return out;
+  }
+  if (s.sezione === 'E') return [
+    dataTimbro(F.federfarma),
+    a('Ripetibile fino a 3 volte entro i 30 giorni di validità; se il medico prescrive più di una confezione non è ripetibile.', F.federfarma),
+    a('Niente documento di chi ritira e niente registro.', F.federfarma, 'nota'),
+    frazionata,
+    dem,
+  ];
+  return null;
+}
+
+// esito: quello di farmaciEsitoConfezione. [] se non serve la ricetta.
+function farmaciAdempimenti(esito) {
+  const F = _FAR_FONTI;
+  const a = (testo, fonte, tipo = 'obbligo') => ({ testo, fonte, tipo });
+  const liv = esito && esito.ricetta && esito.ricetta.livello;
+  if (!liv || liv === 'no' || liv === 'ignoto') return [];
+  const codici = (esito.regimi || []).map(r => r.codice);
+  if (liv === 'non-vendibile') {
+    return [a('Non dispensare al pubblico in farmacia.', codici.includes('USPL') && !codici.includes('OSP') ? F.art94 : F.art92)];
+  }
+  const out = [];
+  const s = esito.stupefacente;
+  const perSezione = s && s.sezione ? _farAdempimentiStupefacente(s) : null;
+  if (perSezione) {
+    out.push(...perSezione);
+  } else {
+    if (s) out.push(a('Medicinale stupefacente: verificare nella Tabella dei medicinali (DPR 309/90) la sezione, da cui dipendono registro, documento di chi ritira e conservazione.', 'DPR 309/90'));
+    if (codici.includes('RNR') || codici.includes('RNRL') || codici.includes('RMR')) {
+      out.push(a('Ritirare la ricetta: vale 30 giorni (escluso quello di emissione) per una sola erogazione.', F.art89));
+      out.push(a('Conservarla 6 mesi, se non va al SSN per il rimborso; poi distruggerla in modo che nessuno possa leggerne i dati.', F.art89));
+    } else {
+      out.push(a('Validità 6 mesi dalla compilazione, fino a 10 erogazioni (salvo diversa indicazione del medico).', F.art88));
+      out.push(a('Se il medico prescrive più di una confezione la ricetta non è ripetibile.', F.art88));
+      out.push(a('La ricetta resta al paziente (la legge non ne prevede il ritiro).', F.art88, 'nota'));
+    }
+    out.push(a('Annotare la data di spedizione e apporre il timbro della farmacia.', F.buonaPratica, 'buona-pratica'));
+    out.push(a('Ricetta dematerializzata (NRE o NRBE): conservazione e annotazioni sul Sistema TS, tramite il gestionale.', F.dem, 'nota'));
+  }
+  if (codici.includes('RRL') || codici.includes('RNRL')) {
+    out.push(a('Verificare che il prescrittore sia lo specialista o il centro indicato sulla confezione.', F.art93));
+  }
+  if (esito.classe && esito.classe.codice === 'A') {
+    if (esito.pt) out.push(a('Su ricetta SSN: verificare il piano terapeutico (prescrittore autorizzato e validità).', F.aifaPt, 'ssn'));
+    if (esito.dpc && esito.dpc.confezioneEsaurimento) {
+      out.push(a('Su ricetta SSN: confezione in uscita dalla DPC (ad esaurimento scorte): erogare in DPC solo se ancora disponibile su GopenDPC.', F.dpc, 'ssn'));
+    } else if (esito.dpc) {
+      let t = 'Su ricetta SSN: erogare in DPC (distribuzione per conto)';
+      if (esito.dpc.esaurimento) t += ', ad esaurimento scorte';
+      if (esito.dpc.contingentato) t += '; contingentato: al massimo una confezione per ricetta';
+      out.push(a(t + '.', F.dpc, 'ssn'));
+    }
+  }
+  return out;
+}
+
 // ── Export per browser + Node ────────────────────────────────────────────
 const _exportsFarmaci = {
-  farmaciOrdinaPerDosaggio, farmaciUnisciProdotti, farmaciPertinenti, farmaciSoloAic, farmaciPertinentiFoto,
+  farmaciOrdinaPerDosaggio, farmaciUnisciProdotti, farmaciPertinenti, farmaciSoloAic, farmaciPertinentiFoto, farmaciAdempimenti,
   AIFA_API_RICERCA, AIFA_SITO, REGIMI_FORNITURA, SEZIONI_STUPEFACENTI, FARMACI_PROMPT_FOTO,
   farmaciTestoRicerca, farmaciUrlRicerca, farmaciSezioneStupefacenti, farmaciClasse,
   prodottiDaRispostaAifa, farmaciRicetta, farmaciEsitoConfezione, farmaciTestoDpc,
