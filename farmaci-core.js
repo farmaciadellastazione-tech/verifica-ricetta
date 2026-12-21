@@ -266,16 +266,9 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
     const t = dpc.cerca(riga);
     if (t) {
       const cont = dpc.contingentato ? dpc.contingentato(riga) : null;
-      // confezioneEsaurimento: la confezione stessa e' "ad esaurimento scorte"
-      // nell'elenco (Xarelto, 21/12/2026) anche se il principio attivo resta in
-      // DPC con altri marchi (inDistribuzione).
-      const confezione = t.livello === 'aic';
       dpcEsito = {
-        confezione,
+        confezione: t.livello === 'aic',
         esaurimento: Boolean(t.esaurimento),
-        confezioneEsaurimento: confezione && Boolean(t.voci[0].esaurimento),
-        inDistribuzione: [...new Set((t.inDistribuzione || []).map(v => v.specialita || v.nome || '').filter(Boolean))].slice(0, 3),
-        principio: (t.principio || '').toLowerCase(),
         contingentato: cont ? cont.nome : '',
       };
     }
@@ -287,18 +280,10 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
 function farmaciTestoDpc(dpc, regione) {
   if (!dpc) return '';
   const r = regione ? ` ${regione}` : '';
-  let t;
-  if (dpc.confezioneEsaurimento) {
-    t = `In DPC${r} solo fino a esaurimento scorte: confezione in uscita dalla DPC; su ricetta SSN si eroga in DPC solo se ancora disponibile su GopenDPC.`;
-    if (!dpc.esaurimento && dpc.principio) {
-      t += ` Il ${dpc.principio} resta in DPC${dpc.inDistribuzione && dpc.inDistribuzione.length ? ' con ' + dpc.inDistribuzione.join(', ') : ''}.`;
-    }
-  } else {
-    t = dpc.confezione
-      ? `In DPC${r}: confezione nell'elenco regionale. Su ricetta SSN si eroga in distribuzione per conto.`
-      : `Principio attivo in DPC${r}: su ricetta SSN si eroga in distribuzione per conto (questa confezione non è nell'elenco: verificare il marchio).`;
-    if (dpc.esaurimento) t += ' Ad esaurimento scorte.';
-  }
+  let t = dpc.confezione
+    ? `In DPC${r}: confezione nell'elenco regionale. Su ricetta SSN si eroga in distribuzione per conto.`
+    : `Principio attivo in DPC${r}: su ricetta SSN si eroga in distribuzione per conto (questa confezione non è nell'elenco: verificare il marchio).`;
+  if (dpc.esaurimento) t += ' Ad esaurimento scorte.';
   if (dpc.contingentato) t += ` Contingentato: al massimo una confezione per ricetta (${dpc.contingentato}).`;
   return t;
 }
@@ -583,9 +568,7 @@ function farmaciAdempimenti(esito) {
   }
   if (esito.classe && esito.classe.codice === 'A') {
     if (esito.pt) out.push(a('Su ricetta SSN: verificare il piano terapeutico (prescrittore autorizzato e validità).', F.aifaPt, 'ssn'));
-    if (esito.dpc && esito.dpc.confezioneEsaurimento) {
-      out.push(a('Su ricetta SSN: confezione in uscita dalla DPC (ad esaurimento scorte): erogare in DPC solo se ancora disponibile su GopenDPC.', F.dpc, 'ssn'));
-    } else if (esito.dpc) {
+    if (esito.dpc) {
       let t = 'Su ricetta SSN: erogare in DPC (distribuzione per conto)';
       if (esito.dpc.esaurimento) t += ', ad esaurimento scorte';
       if (esito.dpc.contingentato) t += '; contingentato: al massimo una confezione per ricetta';

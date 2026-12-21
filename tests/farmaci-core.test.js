@@ -565,39 +565,16 @@ describe('adempimenti del farmacista', () => {
   });
 });
 
-// Segnalazione del 21/12/2026 ("xarelto non mi risulta dpc"): nell'Elenco A
-// Liguria le confezioni Xarelto sono "ad esaurimento scorte" (in uscita dalla
-// DPC); il rivaroxaban resta in DPC con i generici. La pagina diceva solo
-// "erogare in DPC".
-describe('DPC: confezione ad esaurimento scorte (Xarelto)', () => {
-  const xa = () => esito('xarelto', '20 mg').find(x => x.esito.classe.codice === 'A');
-
-  it('l\'esito segna la confezione come ad esaurimento e indica i generici in distribuzione', () => {
-    const d = xa().esito.dpc;
-    expect(d.confezioneEsaurimento).toBe(true);
-    expect(d.inDistribuzione.join(' ')).toMatch(/RIVAROXABAN (EG|VIATRIS)/);
-  });
-
-  it('il testo DPC dice che la confezione è in uscita dalla DPC, non "si eroga in DPC"', () => {
-    const t = farmaciTestoDpc(xa().esito.dpc, 'Liguria');
-    expect(t).toMatch(/in uscita dalla DPC/);
-    expect(t).toMatch(/esaurimento scorte/);
-    expect(t).toMatch(/GopenDPC/);
-    expect(t).toMatch(/rivaroxaban/i);
-    expect(t).not.toMatch(/Su ricetta SSN si eroga in distribuzione per conto/);
-  });
-
-  it('l\'adempimento SSN non dice "erogare in DPC" ma "in uscita dalla DPC"', () => {
-    const aa = farmaciAdempimenti(xa().esito);
-    const dpc = aa.find(a => /DPC/.test(a.testo));
-    expect(dpc.testo).toMatch(/in uscita dalla DPC/);
-    expect(dpc.testo).not.toMatch(/^Su ricetta SSN: erogare in DPC/);
-  });
-
-  it('una confezione in distribuzione resta "erogare in DPC" (Rivaroxaban Viatris 20 mg, AIC 049793476)', () => {
-    const e = { ricetta: farmaciRicetta(['RR']), regimi: [{ codice: 'RR' }], classe: farmaciClasse('A'), pt: false, stupefacente: null,
-      dpc: { confezione: true, esaurimento: false, confezioneEsaurimento: false, inDistribuzione: [], contingentato: '' } };
-    expect(farmaciAdempimenti(e).find(a => /DPC/.test(a.testo)).testo).toMatch(/^Su ricetta SSN: erogare in DPC/);
+// Decisione dell'utente del 21/12/2026: per la DPC conta il principio attivo.
+// Xarelto (confezione "ad esaurimento scorte" nell'Elenco A Liguria) resta "in
+// DPC" perche' il rivaroxaban e' in distribuzione con altri marchi.
+describe('DPC: conta il principio attivo (Xarelto)', () => {
+  it('Xarelto 20 mg classe A: l\'adempimento SSN dice "erogare in DPC", senza "in uscita"', () => {
+    const a = esito('xarelto', '20 mg').find(x => x.esito.classe.codice === 'A');
+    const dpc = farmaciAdempimenti(a.esito).find(x => /DPC/.test(x.testo));
+    expect(dpc.testo).toMatch(/^Su ricetta SSN: erogare in DPC/);
+    expect(dpc.testo).not.toMatch(/uscita|esaurimento/);
+    expect(farmaciTestoDpc(a.esito.dpc, 'Liguria')).not.toMatch(/uscita|esaurimento/);
   });
 });
 
