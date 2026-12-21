@@ -165,6 +165,7 @@ function prodottiDaRispostaAifa(json) {
     return {
       nome: _farPulisci(c.medicinale && c.medicinale.denominazioneMedicinale),
       forma: _farPulisci(c.descrizioneFormaDosaggio),
+      formaFarmaceutica: _farPulisci(c.formaFarmaceutica),
       principi,
       atc: Array.isArray(c.codiceAtc) ? c.codiceAtc.filter(Boolean).join(', ') : '',
       pt: _farSi(c.pianoTerapeutico),
@@ -180,17 +181,64 @@ function prodottiDaRispostaAifa(json) {
       })),
     };
   });
-  // Prima i prodotti con almeno una confezione in commercio (stabile).
-  const ordinati = prodotti
-    .map((p, i) => ({ p, i, c: p.confezioni.some(x => x.inCommercio) ? 0 : 1 }))
-    .sort((a, b) => a.c - b.c || a.i - b.i)
-    .map(o => o.p);
   return {
     totale: Number(d.totalElements) || prodotti.length,
     pagine: Number(d.totalPages) || 1,
     pagina: Number(d.number) || 0,
-    prodotti: ordinati,
+    prodotti: _farInCommercioPrima(prodotti),
   };
+}
+
+// Prima i prodotti con almeno una confezione in commercio (stabile).
+function _farInCommercioPrima(prodotti) {
+  return prodotti
+    .map((p, i) => ({ p, i, c: p.confezioni.some(x => x.inCommercio) ? 0 : 1 }))
+    .sort((a, b) => a.c - b.c || a.i - b.i)
+    .map(o => o.p);
+}
+
+// Stesso nome e stessa forma = un solo prodotto: l'AIFA da' un risultato per
+// ogni importatore parallelo (Voltaren 100 mg supposta 7 volte). Le confezioni
+// si sommano (senza AIC doppi), principi e ATC si uniscono.
+function farmaciUnisciProdotti(prodotti) {
+  const chiave = p => `${p.nome}|${String(p.forma).toLowerCase().replace(/,/g, '.').replace(/\s+/g, ' ')}`;
+  const uniti = new Map();
+  for (const p of prodotti) {
+    const k = chiave(p);
+    const u = uniti.get(k);
+    if (!u) {
+      uniti.set(k, { ...p, principi: [...p.principi], confezioni: [...p.confezioni] });
+      continue;
+    }
+    const aic = new Set(u.confezioni.map(c => c.aic));
+    u.confezioni.push(...p.confezioni.filter(c => !aic.has(c.aic)));
+    for (const pa of p.principi) if (!u.principi.includes(pa)) u.principi.push(pa);
+    const atc = new Set([u.atc, p.atc].join(', ').split(', ').filter(Boolean));
+    u.atc = [...atc].join(', ');
+    u.pt = u.pt || p.pt;
+  }
+  return _farInCommercioPrima([...uniti.values()]);
+}
+
+// L'AIFA cerca solo per nome: le altre parole ("gel", "15", "supposte") le
+// applico qui su nome, forma e forma farmaceutica. pertinenti = i prodotti con
+// tutte le parole; se nessuno le ha (o si cerca un AIC) sono pertinenti tutti.
+// Numeri a parola intera ("15" non trova "1.5" ne' "150"), testo anche dentro
+// le parole ("gel" trova "emulgel").
+function farmaciPertinenti(prodotti, testo) {
+  const t = String(testo || '').trim();
+  if (/^\d{9}$/.test(t)) return { pertinenti: prodotti, altri: [] };
+  const norm = s => _farTesto(s).replace(/(\d),(\d)/g, '$1.$2');
+  const parole = norm(t).split(/[^a-z0-9.]+/).map(p => p.replace(/^\.+|\.+$/g, '')).filter(p => p.length >= 2 || /^\d$/.test(p));
+  if (!parole.length) return { pertinenti: prodotti, altri: [] };
+  const ha = p => {
+    const testoP = norm(`${p.nome} ${p.forma} ${p.formaFarmaceutica || ''}`);
+    const numeri = (testoP.match(/\d+(?:\.\d+)?/g) || []).map(n => String(Number(n)));
+    return parole.every(w => (/^\d+(?:\.\d+)?$/.test(w) ? numeri.includes(String(Number(w))) : testoP.includes(w)));
+  };
+  const pertinenti = prodotti.filter(ha);
+  if (!pertinenti.length) return { pertinenti: prodotti, altri: [] };
+  return { pertinenti, altri: prodotti.filter(p => !pertinenti.includes(p)) };
 }
 
 // ── Esito per una confezione ─────────────────────────────────────────────
@@ -262,10 +310,24 @@ function farmaciRaggruppa(prodotto, dpc) {
   };
 }
 
-// fetch iniettato (test): ricerca AIFA di una pagina -> prodottiDaRispostaAifa.
-async function farmaciCercaAifa(input, { fetch: f = globalThis.fetch, pagina = 0, timeoutMs = 15000 } = {}) {
+// fetch iniettato (test). L'AIFA restituisce 10 risultati per pagina e ordina
+// solo per nome: scarico la prima pagina, poi le altre insieme (al massimo
+// maxPagine), e unisco i doppioni. troncato = c'erano altre pagine.
+async function farmaciCercaAifa(input, { fetch: f = globalThis.fetch, maxPagine = 10, timeoutMs = 15000 } = {}) {
   const testo = farmaciTestoRicerca(input);
-  if (!testo) return { testo, totale: 0, pagine: 0, pagina: 0, prodotti: [] };
+  if (!testo) return { testo, totale: 0, prodotti: [], troncato: false };
+  const prima = await _farPaginaAifa(testo, 0, f, timeoutMs);
+  const ultime = Math.min(prima.pagine, maxPagine);
+  const altre = await Promise.all(Array.from({ length: Math.max(0, ultime - 1) }, (_, i) => _farPaginaAifa(testo, i + 1, f, timeoutMs)));
+  return {
+    testo,
+    totale: prima.totale,
+    prodotti: farmaciUnisciProdotti([prima, ...altre].flatMap(r => r.prodotti)),
+    troncato: prima.pagine > ultime,
+  };
+}
+
+async function _farPaginaAifa(testo, pagina, f, timeoutMs) {
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   let res;
@@ -281,7 +343,7 @@ async function farmaciCercaAifa(input, { fetch: f = globalThis.fetch, pagina = 0
   try { json = await res.json(); } catch (e) {
     throw new Error('Risposta AIFA non leggibile: riprova tra poco.');
   }
-  return { testo, ...prodottiDaRispostaAifa(json) };
+  return prodottiDaRispostaAifa(json);
 }
 
 // ── Foto della confezione: prompt e lettura della risposta di Gemini ─────
@@ -324,7 +386,7 @@ function farmaciOrdinaPerDosaggio(prodotti, dosaggio) {
 
 // ── Export per browser + Node ────────────────────────────────────────────
 const _exportsFarmaci = {
-  farmaciOrdinaPerDosaggio,
+  farmaciOrdinaPerDosaggio, farmaciUnisciProdotti, farmaciPertinenti,
   AIFA_API_RICERCA, AIFA_SITO, REGIMI_FORNITURA, SEZIONI_STUPEFACENTI, FARMACI_PROMPT_FOTO,
   farmaciTestoRicerca, farmaciUrlRicerca, farmaciSezioneStupefacenti, farmaciClasse,
   prodottiDaRispostaAifa, farmaciRicetta, farmaciEsitoConfezione, farmaciTestoDpc,

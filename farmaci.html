@@ -111,7 +111,7 @@
   </div>
 
   <div class="results" id="results"></div>
-  <button type="button" id="altri-btn" class="altri-btn" style="display:none">Altri risultati</button>
+  <button type="button" id="altri-btn" class="altri-btn" style="display:none">Mostra anche le altre forme</button>
 
   <div class="fonti">
     <b>Fonti.</b> Regime di dispensazione, classe, piano terapeutico e commercializzazione: Banca Dati Farmaci AIFA, consultata in tempo reale (<a href="https://medicinali.aifa.gov.it" target="_blank" rel="noopener">medicinali.aifa.gov.it</a>).
@@ -132,7 +132,7 @@
 <script src="farmaci-core.js"></script>
 <script>
 // ─── Versioning (allineato a index.html) ──────────────────────────────
-const APP_BUILD = 179;
+const APP_BUILD = 180;
 const APP_BUILD_DATE = '21/12/2026';
 document.getElementById('app-version').textContent = `Build ${APP_BUILD} · ${APP_BUILD_DATE}`;
 
@@ -167,7 +167,9 @@ function capitalizza(t) {
 }
 
 // ─── Ricerca AIFA ─────────────────────────────────────────────────────
-// ricerca: { testo, pagina, pagine, totale, prodotti, dosaggio }
+// ricerca: { testo, totale, prodotti, troncato, dosaggio, nota, tutte }
+// tutte = mostra anche le forme senza tutte le parole cercate ("voltaren gel":
+// supposte e compresse restano dietro un pulsante).
 let ricerca = null;
 let richiestaN = 0; // scarta le risposte di ricerche superate dalla digitazione
 
@@ -185,7 +187,7 @@ async function cerca(input, { dosaggio = '', nota = '' } = {}) {
   try {
     const r = await farmaciCercaAifa(testo);
     if (n !== richiestaN) return null;
-    ricerca = { ...r, dosaggio, nota };
+    ricerca = { ...r, dosaggio, nota, tutte: false };
     render();
     return r;
   } catch (e) {
@@ -198,20 +200,10 @@ async function cerca(input, { dosaggio = '', nota = '' } = {}) {
   }
 }
 
-async function altriRisultati() {
-  if (!ricerca || ricerca.pagina + 1 >= ricerca.pagine) return;
-  const n = richiestaN;
-  altriBtn.disabled = true;
-  try {
-    const r = await farmaciCercaAifa(ricerca.testo, { pagina: ricerca.pagina + 1 });
-    if (n !== richiestaN) return;
-    ricerca = { ...ricerca, pagina: r.pagina, prodotti: [...ricerca.prodotti, ...r.prodotti] };
-    render();
-  } catch (e) {
-    scriviStato(`❌ ${escHtml(e.message)}`, true);
-  } finally {
-    altriBtn.disabled = false;
-  }
+function mostraAltreForme() {
+  if (!ricerca) return;
+  ricerca.tutte = true;
+  render();
 }
 
 // ─── Rendering ────────────────────────────────────────────────────────
@@ -268,15 +260,23 @@ function renderProdotto(p) {
 
 function render() {
   if (!ricerca) return;
-  const { prodotti, totale, testo, nota } = ricerca;
-  const lista = farmaciOrdinaPerDosaggio(prodotti, ricerca.dosaggio);
-  const conteggio = totale === 1 ? '1 risultato' : `${totale} risultati`;
-  scriviStato(`${nota ? nota + '<br>' : ''}${conteggio} per “${escHtml(testo)}”${prodotti.length < totale ? ` (mostrati ${prodotti.length})` : ''}`);
+  const { prodotti, testo, nota, troncato } = ricerca;
+  // Doppioni gia' uniti (farmaciCercaAifa); qui le forme con tutte le parole
+  // cercate prima, le altre dietro il pulsante.
+  const { pertinenti, altri } = farmaciPertinenti(prodotti, testo);
+  const visibili = ricerca.tutte ? [...pertinenti, ...altri] : pertinenti;
+  const lista = farmaciOrdinaPerDosaggio(visibili, ricerca.dosaggio);
+  const forme = n => (n === 1 ? '1 forma' : `${n} forme`);
+  let stato = `${forme(pertinenti.length)} per “${escHtml(testo)}”`;
+  if (altri.length && !ricerca.tutte) stato += ` · ${forme(altri.length)} con lo stesso nome nascost${altri.length === 1 ? 'a' : 'e'}`;
+  if (troncato) stato += '<br>Molti risultati: aggiungi dosaggio o forma (es. “20 mg”, “gel”, “supposte”) per restringere.';
+  scriviStato(`${nota ? nota + '<br>' : ''}${stato}`);
   resultsBox.innerHTML = lista.length
     ? lista.map(renderProdotto).join('')
     : `<div class="empty">Nessun medicinale trovato per “${escHtml(testo)}”.<br>Prova con il solo nome commerciale, il principio attivo o il codice AIC.</div>`;
-  const altri = ricerca.pagina + 1 < ricerca.pagine;
-  altriBtn.style.display = altri ? 'block' : 'none';
+  const mostraBtn = altri.length > 0 && !ricerca.tutte;
+  altriBtn.textContent = altri.length === 1 ? 'Mostra anche l\'altra forma' : `Mostra anche le altre ${altri.length} forme`;
+  altriBtn.style.display = mostraBtn ? 'block' : 'none';
 }
 
 // ─── Eventi ricerca ───────────────────────────────────────────────────
@@ -288,7 +288,7 @@ qInput.addEventListener('input', () => {
 qInput.addEventListener('keydown', e => {
   if (e.key === 'Enter') { clearTimeout(timerDigitazione); cerca(qInput.value); qInput.blur(); }
 });
-altriBtn.addEventListener('click', altriRisultati);
+altriBtn.addEventListener('click', mostraAltreForme);
 
 // ─── Foto della confezione → Gemini legge nome/AIC → ricerca AIFA ─────
 // Chiave Gemini: la stessa dell'app (localStorage, inserita in index.html).
