@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Che ricetta serve? — Farmacia della Stazione</title>
+<meta name="description" content="Scrivi o fotografa il nome di un farmaco: regime di dispensazione AIFA, classe SSN, sezione stupefacenti e DPC Liguria" />
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="theme-color" content="#1D9E75" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Che ricetta serve?" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --teal-50: #E1F5EE; --teal-100: #9FE1CB; --teal-400: #1D9E75; --teal-600: #0F6E56; --teal-800: #085041;
+    --red-50: #FCEBEB; --red-100: #F7C1C1; --red-400: #E24B4A; --red-600: #A32D2D; --red-800: #791F1F;
+    --amber-50: #FAEEDA; --amber-100: #FAC775; --amber-600: #854F0B; --amber-800: #633806;
+    --gray-50: #F1EFE8; --gray-100: #D3D1C7; --gray-400: #888780; --gray-600: #5F5E5A;
+    --text: #1a1a18; --text-sec: #5F5E5A; --text-ter: #888780;
+    --bg: #ffffff; --bg-sec: #F8F7F3; --border: rgba(0,0,0,0.12); --border-sec: rgba(0,0,0,0.22);
+    --radius: 8px; --radius-lg: 12px;
+    --font: 'Helvetica Neue', Arial, sans-serif;
+  }
+  body { font-family: var(--font); background: #F4F2EC; color: var(--text); min-height: 100vh; padding: 1.5rem 1rem 3rem; }
+  .container { max-width: 680px; margin: 0 auto; }
+
+  .page-header { text-align: center; margin-bottom: 1.25rem; }
+  .page-header .logo { font-size: 14px; color: var(--text-ter); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 8px; font-weight: 600; }
+  .page-header h1 { font-size: 28px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+  .page-header p { font-size: 16px; color: var(--text-sec); line-height: 1.45; }
+  .back-link { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; color: var(--teal-600); text-decoration: none; font-weight: 600; margin-bottom: 1rem; }
+  .back-link:hover { text-decoration: underline; }
+
+  /* Barra di ricerca sticky */
+  .search-bar { position: sticky; top: 0; z-index: 10; background: #F4F2EC; padding: 8px 0 10px; }
+  .search-row { display: flex; gap: 8px; }
+  .search-input { flex: 1; min-width: 0; font-family: var(--font); font-size: 17px; font-weight: 500; color: var(--text); border: 0.5px solid var(--border-sec); border-radius: var(--radius); padding: 13px 14px; background: var(--bg); outline: none; transition: border-color 0.15s; }
+  .search-input:focus { border-color: var(--teal-400); }
+  .foto-btn { flex: none; font-family: var(--font); font-size: 15px; font-weight: 600; color: var(--teal-600); background: var(--teal-50); border: 0.5px solid var(--teal-100); border-radius: var(--radius); padding: 0 14px; cursor: pointer; }
+  .foto-btn:disabled { opacity: 0.6; cursor: default; }
+  /* iOS PWA: un <input type=file> con display:none non si apre con click():
+     resta nel layout, invisibile (come in index.html). */
+  .foto-input { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .stato { margin-top: 8px; font-size: 14px; color: var(--text-sec); min-height: 1.2em; line-height: 1.45; }
+  .stato.errore { color: var(--red-600); font-weight: 600; }
+  .stato a { color: var(--teal-600); font-weight: 600; }
+
+  /* Schede prodotto */
+  .results { margin-top: 6px; }
+  .prod { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 14px 16px; margin-bottom: 12px; }
+  .prod-nome { font-size: 18px; font-weight: 700; color: var(--text); }
+  .prod-forma { font-size: 15px; font-weight: 500; color: var(--text-sec); margin-top: 2px; }
+  .prod-sub { font-size: 13px; color: var(--text-ter); margin-top: 4px; }
+  .prod-nota { font-size: 13px; color: var(--amber-800); background: var(--amber-50); border-radius: var(--radius); padding: 6px 10px; margin-top: 10px; }
+
+  .esito { border-radius: var(--radius); padding: 10px 12px; margin-top: 10px; border: 1px solid var(--border); background: var(--bg-sec); }
+  .esito.liv-no { background: var(--teal-50); border-color: var(--teal-100); }
+  .esito.liv-si { background: var(--amber-50); border-color: var(--amber-100); }
+  .esito.liv-ricalco { background: var(--red-50); border-color: var(--red-100); }
+  .esito.liv-non-vendibile { background: var(--gray-50); border-color: var(--gray-100); }
+  .esito-titolo { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
+  .liv-no .esito-titolo { color: var(--teal-800); }
+  .liv-si .esito-titolo { color: var(--amber-800); }
+  .liv-ricalco .esito-titolo { color: var(--red-800); }
+  .liv-non-vendibile .esito-titolo { color: var(--gray-600); }
+  .riga { font-size: 14.5px; line-height: 1.5; color: var(--text); margin-top: 5px; }
+  .riga b { font-weight: 700; }
+  .riga.stupe { color: var(--red-800); }
+  .riga.dpc { color: var(--teal-800); }
+  .conf { margin-top: 8px; font-size: 13.5px; color: var(--text-sec); }
+  .conf summary { cursor: pointer; font-weight: 600; }
+  .conf ul { list-style: none; margin-top: 4px; }
+  .conf li { padding: 3px 0; border-top: 0.5px solid var(--border); line-height: 1.4; }
+  .conf li:first-child { border-top: none; }
+  .aic { font-variant-numeric: tabular-nums; color: var(--text-ter); white-space: nowrap; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--gray-100); color: var(--gray-600); margin-left: 4px; vertical-align: 1px; }
+  .tag.carente { background: var(--red-100); color: var(--red-800); }
+  .fuori { margin-top: 10px; font-size: 13.5px; color: var(--text-ter); }
+  .fuori summary { cursor: pointer; }
+  .fuori li { list-style: none; padding: 2px 0; }
+
+  .altri-btn { display: block; width: 100%; margin: 4px 0 12px; padding: 12px; font-family: var(--font); font-size: 15px; font-weight: 600; color: var(--teal-600); background: var(--bg); border: 0.5px solid var(--border-sec); border-radius: var(--radius-lg); cursor: pointer; }
+  .altri-btn:disabled { opacity: 0.6; cursor: default; }
+
+  .empty { text-align: center; color: var(--text-ter); font-size: 16px; padding: 2.5rem 1rem; line-height: 1.5; }
+
+  .fonti { margin-top: 1.5rem; font-size: 13px; color: var(--text-sec); background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; line-height: 1.55; }
+  .fonti a { color: var(--teal-600); font-weight: 600; }
+  .footer { text-align: center; font-size: 13px; color: var(--text-ter); margin-top: 2rem; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="container">
+  <a class="back-link" href="index.html">&larr; Torna alla verifica ricetta</a>
+  <div class="page-header">
+    <div class="logo">Farmacia della Stazione — La Spezia</div>
+    <h1>💊 Che ricetta serve?</h1>
+    <p>Scrivi il nome del farmaco (o il codice AIC) oppure fotografa la confezione.</p>
+  </div>
+
+  <div class="search-bar">
+    <div class="search-row">
+      <input type="search" id="q" class="search-input" placeholder="🔍 Nome del farmaco o AIC…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />
+      <button type="button" id="foto-btn" class="foto-btn" title="Fotografa la confezione">📷 Foto</button>
+    </div>
+    <input type="file" id="foto-input" class="foto-input" accept="image/*" capture="environment" />
+    <div id="stato" class="stato" aria-live="polite"></div>
+  </div>
+
+  <div class="results" id="results"></div>
+  <button type="button" id="altri-btn" class="altri-btn" style="display:none">Altri risultati</button>
+
+  <div class="fonti">
+    <b>Fonti.</b> Regime di dispensazione, classe, piano terapeutico e commercializzazione: Banca Dati Farmaci AIFA, consultata in tempo reale (<a href="https://medicinali.aifa.gov.it" target="_blank" rel="noopener">medicinali.aifa.gov.it</a>).
+    DPC: <span id="fonte-dpc">elenco regionale</span>.
+    Sezione stupefacenti: ricavata dal regime AIFA e dal principio attivo (DPR 309/90), da verificare nella Tabella dei medicinali.
+    Note AIFA: non indicate qui.
+  </div>
+
+  <div class="footer">
+    Farmacia della Stazione · Via Fiume 75, 19122 La Spezia · P.I. 01317570115<br>
+    Strumento ad uso interno — i risultati non sostituiscono la valutazione professionale del farmacista<br>
+    <span id="app-version" style="opacity:0.7;font-size:12px;letter-spacing:0.05em;">Build —</span>
+  </div>
+</div>
+
+<script src="dpc-core.js"></script>
+<script src="dpc-liguria.js"></script>
+<script src="farmaci-core.js"></script>
+<script>
+// ─── Versioning (allineato a index.html) ──────────────────────────────
+const APP_BUILD = 179;
+const APP_BUILD_DATE = '21/12/2026';
+document.getElementById('app-version').textContent = `Build ${APP_BUILD} · ${APP_BUILD_DATE}`;
+
+// PWA: registra il service worker (stesso scope dell'app)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// ─── DPC della regione della farmacia (dpc-core.js + dpc-liguria.js) ──
+const ELENCO_DPC = elencoDpc();
+const DPC = ELENCO_DPC ? { cerca: r => cercaDpc(r, ELENCO_DPC), contingentato: r => contingentato(r, ELENCO_DPC) } : null;
+if (ELENCO_DPC) {
+  document.getElementById('fonte-dpc').textContent =
+    `${ELENCO_DPC.nome} ${ELENCO_DPC.regione}, in vigore dal ${ELENCO_DPC.vigore} (${ELENCO_DPC.fonte})`;
+}
+
+const qInput = document.getElementById('q');
+const statoBox = document.getElementById('stato');
+const resultsBox = document.getElementById('results');
+const altriBtn = document.getElementById('altri-btn');
+
+function escHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function scriviStato(html, errore = false) {
+  statoBox.innerHTML = html;
+  statoBox.classList.toggle('errore', errore);
+}
+// "MORFINA SOLFATO" -> "Morfina solfato"
+function capitalizza(t) {
+  const s = String(t || '').toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+// ─── Ricerca AIFA ─────────────────────────────────────────────────────
+// ricerca: { testo, pagina, pagine, totale, prodotti, dosaggio }
+let ricerca = null;
+let richiestaN = 0; // scarta le risposte di ricerche superate dalla digitazione
+
+async function cerca(input, { dosaggio = '', nota = '' } = {}) {
+  const testo = farmaciTestoRicerca(input);
+  const n = ++richiestaN;
+  altriBtn.style.display = 'none';
+  if (testo.length < 3) {
+    ricerca = null;
+    resultsBox.innerHTML = '';
+    scriviStato(nota);
+    return null;
+  }
+  scriviStato(`${nota ? nota + '<br>' : ''}⏳ Cerco “${escHtml(testo)}” nella banca dati AIFA…`);
+  try {
+    const r = await farmaciCercaAifa(testo);
+    if (n !== richiestaN) return null;
+    ricerca = { ...r, dosaggio, nota };
+    render();
+    return r;
+  } catch (e) {
+    if (n !== richiestaN) return null;
+    ricerca = null;
+    resultsBox.innerHTML = '';
+    scriviStato(`${nota ? nota + '<br>' : ''}❌ ${escHtml(e.message)} In alternativa: <a href="${AIFA_SITO}" target="_blank" rel="noopener">medicinali.aifa.gov.it</a>.`, true);
+    console.warn('[Verifica] ricerca AIFA:', e);
+    return null;
+  }
+}
+
+async function altriRisultati() {
+  if (!ricerca || ricerca.pagina + 1 >= ricerca.pagine) return;
+  const n = richiestaN;
+  altriBtn.disabled = true;
+  try {
+    const r = await farmaciCercaAifa(ricerca.testo, { pagina: ricerca.pagina + 1 });
+    if (n !== richiestaN) return;
+    ricerca = { ...ricerca, pagina: r.pagina, prodotti: [...ricerca.prodotti, ...r.prodotti] };
+    render();
+  } catch (e) {
+    scriviStato(`❌ ${escHtml(e.message)}`, true);
+  } finally {
+    altriBtn.disabled = false;
+  }
+}
+
+// ─── Rendering ────────────────────────────────────────────────────────
+const ICONA_LIVELLO = { no: '✅', si: '📝', ricalco: '🔴', 'non-vendibile': '⛔', ignoto: '❔' };
+
+function rigaConfezione(c) {
+  const tag = [
+    c.importazioneParallela ? '<span class="tag">import. parallela</span>' : '',
+    c.carente ? '<span class="tag carente">carente</span>' : '',
+  ].join('');
+  return `<li>${escHtml(c.descrizione || 'confezione')} <span class="aic">AIC ${escHtml(c.aic)}</span>${tag}</li>`;
+}
+
+function renderGruppo(g) {
+  const e = g.esito;
+  const regimi = e.regimi.map(r =>
+    `<div class="riga"><b>${escHtml(r.nome)}</b>${r.spiegazione ? ' — ' + escHtml(r.spiegazione) : ''}</div>`).join('');
+  const classe = `<div class="riga">${escHtml(e.classe.testo)}</div>`;
+  // in classe A il piano terapeutico e' gia' nel testo della classe
+  const pt = e.pt && e.classe.codice !== 'A' ? '<div class="riga">Piano terapeutico previsto da AIFA.</div>' : '';
+  const s = e.stupefacente;
+  const stupe = s ? `<div class="riga stupe">⚠️ <b>Stupefacente${s.sezione ? ` — Tabella dei medicinali sez. ${s.sezione}` : ''}</b>: ${escHtml(s.testo)}</div>` : '';
+  const dpc = e.dpc ? `<div class="riga dpc">🏥 ${escHtml(farmaciTestoDpc(e.dpc, ELENCO_DPC && ELENCO_DPC.regione))}</div>` : '';
+  const n = g.confezioni.length;
+  const lista = `<ul>${g.confezioni.map(rigaConfezione).join('')}</ul>`;
+  const conf = n <= 3
+    ? `<div class="conf">${lista}</div>`
+    : `<details class="conf"><summary>${n} confezioni</summary>${lista}</details>`;
+  return `<div class="esito liv-${e.ricetta.livello}">
+    <div class="esito-titolo">${ICONA_LIVELLO[e.ricetta.livello] || ''} ${escHtml(e.ricetta.titolo)}</div>
+    ${regimi}${classe}${pt}${stupe}${dpc}${conf}
+  </div>`;
+}
+
+function renderProdotto(p) {
+  const { gruppi, soloNonInCommercio, nonInCommercio } = farmaciRaggruppa(p, DPC);
+  const principi = [...new Set(p.principi.map(capitalizza))].join(' · ');
+  const sub = [principi, p.atc ? `ATC ${p.atc}` : ''].filter(Boolean).join(' — ');
+  const notaFuori = soloNonInCommercio
+    ? '<div class="prod-nota">Nessuna confezione risulta in commercio.</div>' : '';
+  const fuori = nonInCommercio.length
+    ? `<details class="fuori"><summary>Altre ${nonInCommercio.length} confezioni autorizzate ma non in commercio</summary><ul>${nonInCommercio.map(c =>
+        `<li>${escHtml(c.descrizione)} <span class="aic">AIC ${escHtml(c.aic)}</span> — ${escHtml(c.regimi.join('/') || '?')}, classe ${escHtml(c.classe || '?')}</li>`).join('')}</ul></details>`
+    : '';
+  return `<div class="prod">
+    <div class="prod-nome">${escHtml(p.nome)}</div>
+    <div class="prod-forma">${escHtml(capitalizza(p.forma))}</div>
+    ${sub ? `<div class="prod-sub">${escHtml(sub)}</div>` : ''}
+    ${notaFuori}
+    ${gruppi.map(renderGruppo).join('')}
+    ${fuori}
+  </div>`;
+}
+
+function render() {
+  if (!ricerca) return;
+  const { prodotti, totale, testo, nota } = ricerca;
+  const lista = farmaciOrdinaPerDosaggio(prodotti, ricerca.dosaggio);
+  const conteggio = totale === 1 ? '1 risultato' : `${totale} risultati`;
+  scriviStato(`${nota ? nota + '<br>' : ''}${conteggio} per “${escHtml(testo)}”${prodotti.length < totale ? ` (mostrati ${prodotti.length})` : ''}`);
+  resultsBox.innerHTML = lista.length
+    ? lista.map(renderProdotto).join('')
+    : `<div class="empty">Nessun medicinale trovato per “${escHtml(testo)}”.<br>Prova con il solo nome commerciale, il principio attivo o il codice AIC.</div>`;
+  const altri = ricerca.pagina + 1 < ricerca.pagine;
+  altriBtn.style.display = altri ? 'block' : 'none';
+}
+
+// ─── Eventi ricerca ───────────────────────────────────────────────────
+let timerDigitazione = null;
+qInput.addEventListener('input', () => {
+  clearTimeout(timerDigitazione);
+  timerDigitazione = setTimeout(() => cerca(qInput.value), 450);
+});
+qInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { clearTimeout(timerDigitazione); cerca(qInput.value); qInput.blur(); }
+});
+altriBtn.addEventListener('click', altriRisultati);
+
+// ─── Foto della confezione → Gemini legge nome/AIC → ricerca AIFA ─────
+// Chiave Gemini: la stessa dell'app (localStorage, inserita in index.html).
+const API_KEY_STORAGE = 'gemini-api-key';
+const MAX_IMG_DIM = 1600;
+const fotoBtn = document.getElementById('foto-btn');
+const fotoInput = document.getElementById('foto-input');
+
+async function immagineBase64(file) {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scala = Math.min(1, MAX_IMG_DIM / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scala);
+    canvas.height = Math.round(bitmap.height * scala);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close && bitmap.close();
+    return { base64: canvas.toDataURL('image/jpeg', 0.85).split(',')[1], mime: 'image/jpeg' };
+  } catch (e) {
+    // formato non decodificabile (es. HEIC su browser vecchi): originale
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = ev => resolve({ base64: String(ev.target.result).split(',')[1], mime: file.type || 'image/jpeg' });
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+}
+
+async function leggiFotoConGemini(img, apiKey) {
+  const MODELLI_FALLBACK = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: FARMACI_PROMPT_FOTO }, { inline_data: { mime_type: img.mime, data: img.base64 } }] }],
+    generationConfig: { temperature: 0.0, maxOutputTokens: 2000, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 512 } },
+  });
+  let res, ultimoErrore;
+  for (const modello of MODELLI_FALLBACK) {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modello}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    if (res.ok) break;
+    if (res.status !== 503 && res.status !== 429) break;
+    const e = await res.clone().json().catch(() => ({}));
+    ultimoErrore = e.error?.message || `HTTP ${res.status}`;
+    console.warn(`[Verifica] ${modello} -> ${res.status}, provo fallback. Causa: ${ultimoErrore}`);
+  }
+  if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error?.message || ultimoErrore || `HTTP ${res.status}`); }
+  const data = await res.json();
+  const raw = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+  return farmaciDaFoto(raw);
+}
+
+fotoBtn.addEventListener('click', () => {
+  let apiKey = '';
+  try { apiKey = localStorage.getItem(API_KEY_STORAGE) || ''; } catch (e) {}
+  if (!apiKey) {
+    scriviStato('Per leggere la foto serve la chiave Google Gemini: inseriscila una volta nella <a href="index.html">pagina di verifica ricetta</a>. Intanto puoi scrivere il nome del farmaco.', true);
+    return;
+  }
+  fotoInput.value = '';
+  fotoInput.click();
+});
+
+fotoInput.addEventListener('change', async () => {
+  const file = fotoInput.files && fotoInput.files[0];
+  if (!file) return;
+  let apiKey = '';
+  try { apiKey = localStorage.getItem(API_KEY_STORAGE) || ''; } catch (e) {}
+  fotoBtn.disabled = true;
+  richiestaN++; // annulla eventuali ricerche in corso
+  resultsBox.innerHTML = '';
+  altriBtn.style.display = 'none';
+  scriviStato('⏳ Leggo la confezione dalla foto…');
+  try {
+    const img = await immagineBase64(file);
+    const letto = await leggiFotoConGemini(img, apiKey);
+    fotoInput.value = ''; // la foto non serve piu'
+    if (!letto) {
+      scriviStato('Non sono riuscito a leggere il nome del farmaco: riprova con una foto più vicina e a fuoco, oppure scrivilo.', true);
+      return;
+    }
+    const descr = [letto.nome, letto.dosaggio].filter(Boolean).join(' ') || letto.principio_attivo;
+    const nota = `📷 Letto dalla foto: <b>${escHtml(descr)}</b>${letto.aic ? ` (AIC ${escHtml(letto.aic)})` : ''}`;
+    const testo = farmaciRicercaDaFoto(letto);
+    qInput.value = testo;
+    let r = await cerca(testo, { dosaggio: letto.dosaggio, nota });
+    // AIC letto male o non trovato: riprovo con il nome.
+    if (r && !r.prodotti.length && letto.aic && (letto.nome || letto.principio_attivo)) {
+      qInput.value = letto.nome || letto.principio_attivo;
+      r = await cerca(qInput.value, { dosaggio: letto.dosaggio, nota: nota + ' — AIC non trovato, cerco per nome' });
+    }
+  } catch (e) {
+    console.warn('[Verifica] lettura foto:', e);
+    scriviStato(`❌ Lettura della foto non riuscita (${escHtml(e.message)}). Scrivi il nome del farmaco.`, true);
+  } finally {
+    fotoBtn.disabled = false;
+  }
+});
+
+// Ricerca dall'indirizzo (farmaci.html#xarelto): comoda per i link.
+const daHash = decodeURIComponent(location.hash.slice(1) || '');
+if (daHash) { qInput.value = daHash; cerca(daHash); }
+</script>
+</body>
+</html>
