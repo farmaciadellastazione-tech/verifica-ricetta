@@ -392,24 +392,39 @@ function _farRadiciForma(testo) {
     .map(w => (w.length >= 4 ? w.replace(/[aeiou]+$/, '') : w));
 }
 
-// Dopo la foto: in cima le forme con piu' parole in comune con la forma e la
-// confezione lette (nella forma AIFA o nelle descrizioni delle confezioni: l'AIFA
-// scrive "GRANULATO" nella forma e "30 BUSTINE" nella confezione). Nessuna forma
-// letta o nessuna corrispondenza: tutte pertinenti.
+// Dopo la foto restano in cima solo le forme che corrispondono a quanto letto,
+// le altre vanno dietro il pulsante:
+// 1) forma e confezione: piu' parole in comune (nella forma AIFA o nelle
+//    descrizioni delle confezioni: l'AIFA scrive "GRANULATO" nella forma e
+//    "30 BUSTINE" nella confezione); a parita', la forma senza parole in piu'
+//    ("compresse" -> "Compressa", non "Compressa orodispersibile");
+// 2) dosaggio (prova al banco del 21/12/2026: "Tachipirina 500 mg compresse"
+//    mostrava anche il 1000 mg).
+// Ogni passo si salta se non trova nulla (forma o dosaggio letti male).
 function farmaciPertinentiFoto(prodotti, letto) {
-  const tutte = { pertinenti: prodotti, altri: [] };
+  let pertinenti = prodotti;
   const cercate = [...new Set(_farRadiciForma(letto ? `${letto.forma || ''} ${letto.confezione || ''}` : ''))];
-  if (!cercate.length) return tutte;
-  const punti = prodotti.map(p => {
-    const radici = new Set(_farRadiciForma([p.forma, p.formaFarmaceutica, ...p.confezioni.map(c => c.descrizione)].join(' ')));
-    return cercate.filter(r => radici.has(r)).length;
-  });
-  const max = Math.max(0, ...punti);
-  if (!max) return tutte;
-  return {
-    pertinenti: prodotti.filter((_, i) => punti[i] === max),
-    altri: prodotti.filter((_, i) => punti[i] !== max),
-  };
+  if (cercate.length) {
+    const punti = prodotti.map(p => {
+      const radici = new Set(_farRadiciForma([p.forma, p.formaFarmaceutica, ...p.confezioni.map(c => c.descrizione)].join(' ')));
+      const trovate = cercate.filter(r => radici.has(r)).length;
+      if (!trovate) return null;
+      const inPiu = _farRadiciForma(p.formaFarmaceutica || p.forma).filter(r => !cercate.includes(r)).length;
+      return trovate * 100 - inPiu;
+    });
+    const validi = punti.filter(x => x !== null);
+    if (validi.length) {
+      const max = Math.max(...validi);
+      pertinenti = prodotti.filter((_, i) => punti[i] === max);
+    }
+  }
+  const dose = _farNumeroDosaggio(letto && letto.dosaggio);
+  if (dose) {
+    const conDose = pertinenti.filter(p => _farHaDosaggio(p, dose));
+    if (conDose.length) pertinenti = conDose;
+  }
+  if (pertinenti === prodotti) return { pertinenti: prodotti, altri: [] };
+  return { pertinenti, altri: prodotti.filter(p => !pertinenti.includes(p)) };
 }
 
 // Cosa cercare dopo la foto: AIC se letto, altrimenti il nome, altrimenti il
@@ -419,13 +434,22 @@ function farmaciRicercaDaFoto(letto) {
   return letto.aic || letto.nome || letto.principio_attivo || '';
 }
 
+// Primo numero del dosaggio ("0,5 mg" -> "0.5"); '' se non c'e'.
+function _farNumeroDosaggio(dosaggio) {
+  const num = String(dosaggio || '').replace(',', '.').match(/\d+(?:\.\d+)?/);
+  return num ? String(Number(num[0])) : '';
+}
+// Il numero compare (a numero intero) nella forma del prodotto ("500 mg COMPRESSA").
+function _farHaDosaggio(p, n) {
+  return (String(p.forma).replace(/,/g, '.').match(/\d+(?:\.\d+)?/g) || []).some(x => String(Number(x)) === n);
+}
+
 // Dosaggio letto dalla foto ("20 mg", "0,5 mg"): i prodotti con quel dosaggio
 // nella forma vanno in cima (stabile), gli altri restano visibili sotto.
 function farmaciOrdinaPerDosaggio(prodotti, dosaggio) {
-  const num = String(dosaggio || '').replace(',', '.').match(/\d+(?:\.\d+)?/);
-  if (!num) return prodotti;
-  const n = String(Number(num[0]));
-  const ha = p => (String(p.forma).replace(/,/g, '.').match(/\d+(?:\.\d+)?/g) || []).some(x => String(Number(x)) === n);
+  const n = _farNumeroDosaggio(dosaggio);
+  if (!n) return prodotti;
+  const ha = p => _farHaDosaggio(p, n);
   return prodotti.map((p, i) => ({ p, i, k: ha(p) ? 0 : 1 }))
     .sort((a, b) => a.k - b.k || a.i - b.i).map(o => o.p);
 }

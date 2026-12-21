@@ -16,7 +16,7 @@ const {
   farmaciTestoRicerca, farmaciUrlRicerca, farmaciSezioneStupefacenti, farmaciClasse,
   prodottiDaRispostaAifa, farmaciRicetta, farmaciEsitoConfezione, farmaciTestoDpc,
   farmaciRaggruppa, farmaciCercaAifa, farmaciDaFoto, farmaciRicercaDaFoto,
-  farmaciOrdinaPerDosaggio, farmaciPertinenti, farmaciSoloAic, farmaciPertinentiFoto, FARMACI_PROMPT_FOTO,
+  farmaciOrdinaPerDosaggio, farmaciPertinenti, farmaciSoloAic, farmaciPertinentiFoto, FARMACI_PROMPT_FOTO, farmaciUnisciProdotti,
   cercaDpc, contingentato, elencoDpc,
 } = globalThis;
 
@@ -395,6 +395,40 @@ describe('foto: forma farmaceutica letta (Aulin bustine, non gel)', () => {
     expect(forme(gel)).toEqual(['Gel']);
     expect(farmaciRaggruppa(gel.pertinenti[0], DPC).gruppi[0].esito.ricetta.livello).toBe('no');
     expect(forme(farmaciPertinentiFoto(aulin(), { nome: 'Aulin', forma: 'compresse' }))).toEqual(['Compressa']);
+  });
+
+  // Prova al banco del 21/12/2026 (foto vera): "TACHIPIRINA 500 mg compresse"
+  // mostrava 6 forme (anche 1000 mg, orodispersibile, ...): il dosaggio letto
+  // solo riordinava. Ora restringe, e a parita' di forma vince quella esatta.
+  const tachipirina = () => farmaciUnisciProdotti([0, 1, 2].flatMap(p => prodotti(`tachipirina-tutte-p${p}`)));
+  const formeDosi = r => r.pertinenti.map(p => `${p.forma}`);
+
+  it('Tachipirina 500 mg compresse: solo il 500 mg compressa', () => {
+    const r = farmaciPertinentiFoto(tachipirina(), { nome: 'TACHIPIRINA', dosaggio: '500 mg', forma: 'compresse' });
+    expect(formeDosi(r)).toEqual(['500 mg COMPRESSA']);
+    expect(r.altri.length).toBe(tachipirina().length - 1);
+  });
+
+  it('Tachipirina Flashtab 500 mg compresse orodispersibili: la Flashtab', () => {
+    const r = farmaciPertinentiFoto(tachipirina(), { nome: 'TACHIPIRINA FLASHTAB', dosaggio: '500 mg', forma: 'compresse orodispersibili' });
+    expect(r.pertinenti.map(p => `${p.nome} ${p.forma}`)).toEqual(['TACHIPIRINA FLASHTAB 500 mg COMPRESSA ORODISPERSIBILE']);
+  });
+
+  it('solo il dosaggio letto (1000 mg): solo le forme da 1000 mg', () => {
+    const r = farmaciPertinentiFoto(tachipirina(), { nome: 'TACHIPIRINA', dosaggio: '1000 mg' });
+    expect(r.pertinenti.length).toBeGreaterThan(1);
+    expect(r.pertinenti.every(p => /^1000 mg/.test(p.forma))).toBe(true);
+  });
+
+  it('dosaggio che non esiste (letto male): non nasconde nulla per il dosaggio', () => {
+    const r = farmaciPertinentiFoto(tachipirina(), { nome: 'TACHIPIRINA', dosaggio: '750 mg', forma: 'supposte' });
+    expect(r.pertinenti.length).toBeGreaterThan(1);
+    expect(r.pertinenti.every(p => /supposta/i.test(p.forma))).toBe(true);
+  });
+
+  it('Aulin 100 mg con la forma: resta una forma sola', () => {
+    const r = farmaciPertinentiFoto(aulin(), { nome: 'Aulin', dosaggio: '100 mg', forma: 'compresse' });
+    expect(forme(r)).toEqual(['Compressa']);
   });
 
   it('forma non letta o che non corrisponde a nulla: tutte le forme', () => {
