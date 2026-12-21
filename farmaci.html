@@ -98,7 +98,7 @@
   <div class="page-header">
     <div class="logo">Farmacia della Stazione — La Spezia</div>
     <h1>💊 Che ricetta serve?</h1>
-    <p>Scrivi il nome del farmaco (o il codice AIC) oppure fotografa la confezione.</p>
+    <p>Scrivi il nome del farmaco, passa il codice AIC con il lettore oppure fotografa la confezione.</p>
   </div>
 
   <div class="search-bar">
@@ -132,7 +132,7 @@
 <script src="farmaci-core.js"></script>
 <script>
 // ─── Versioning (allineato a index.html) ──────────────────────────────
-const APP_BUILD = 180;
+const APP_BUILD = 181;
 const APP_BUILD_DATE = '21/12/2026';
 document.getElementById('app-version').textContent = `Build ${APP_BUILD} · ${APP_BUILD_DATE}`;
 
@@ -267,7 +267,10 @@ function render() {
   const visibili = ricerca.tutte ? [...pertinenti, ...altri] : pertinenti;
   const lista = farmaciOrdinaPerDosaggio(visibili, ricerca.dosaggio);
   const forme = n => (n === 1 ? '1 forma' : `${n} forme`);
-  let stato = `${forme(pertinenti.length)} per “${escHtml(testo)}”`;
+  // Codice AIC: una sola confezione (farmaciSoloAic), niente conteggio di forme.
+  let stato = ricerca.aic
+    ? (prodotti.length ? `Confezione AIC ${escHtml(ricerca.aic)}` : `Nessuna confezione con AIC ${escHtml(ricerca.aic)}`)
+    : `${forme(pertinenti.length)} per “${escHtml(testo)}”`;
   if (altri.length && !ricerca.tutte) stato += ` · ${forme(altri.length)} con lo stesso nome nascost${altri.length === 1 ? 'a' : 'e'}`;
   if (troncato) stato += '<br>Molti risultati: aggiungi dosaggio o forma (es. “20 mg”, “gel”, “supposte”) per restringere.';
   scriviStato(`${nota ? nota + '<br>' : ''}${stato}`);
@@ -286,7 +289,14 @@ qInput.addEventListener('input', () => {
   timerDigitazione = setTimeout(() => cerca(qInput.value), 450);
 });
 qInput.addEventListener('keydown', e => {
-  if (e.key === 'Enter') { clearTimeout(timerDigitazione); cerca(qInput.value); qInput.blur(); }
+  if (e.key !== 'Enter') return;
+  clearTimeout(timerDigitazione);
+  cerca(qInput.value);
+  // Lettore di codici a barre (scrive "A" + AIC e preme Invio): il campo resta
+  // selezionato e la scansione successiva sostituisce la precedente. Per un nome
+  // scritto a mano chiudo la tastiera del telefono.
+  if (/^\d{9}$/.test(farmaciTestoRicerca(qInput.value))) qInput.select();
+  else qInput.blur();
 });
 altriBtn.addEventListener('click', mostraAltreForme);
 

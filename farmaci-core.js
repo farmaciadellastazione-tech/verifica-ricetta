@@ -319,12 +319,24 @@ async function farmaciCercaAifa(input, { fetch: f = globalThis.fetch, maxPagine 
   const prima = await _farPaginaAifa(testo, 0, f, timeoutMs);
   const ultime = Math.min(prima.pagine, maxPagine);
   const altre = await Promise.all(Array.from({ length: Math.max(0, ultime - 1) }, (_, i) => _farPaginaAifa(testo, i + 1, f, timeoutMs)));
+  const uniti = farmaciUnisciProdotti([prima, ...altre].flatMap(r => r.prodotti));
+  const aic = /^\d{9}$/.test(testo) ? testo : '';
   return {
     testo,
+    aic,
     totale: prima.totale,
-    prodotti: farmaciUnisciProdotti([prima, ...altre].flatMap(r => r.prodotti)),
+    prodotti: aic ? farmaciSoloAic(uniti, aic) : uniti,
     troncato: prima.pagine > ultime,
   };
+}
+
+// Ricerca per codice (AIC digitato o letto dal lettore di codici a barre): solo
+// quella confezione, non le altre della stessa forma. Se l'AIFA non la
+// restituisce, nessun risultato (meglio "non trovato" di una confezione diversa).
+function farmaciSoloAic(prodotti, aic) {
+  return prodotti
+    .map(p => ({ ...p, confezioni: p.confezioni.filter(c => c.aic === aic) }))
+    .filter(p => p.confezioni.length);
 }
 
 async function _farPaginaAifa(testo, pagina, f, timeoutMs) {
@@ -386,7 +398,7 @@ function farmaciOrdinaPerDosaggio(prodotti, dosaggio) {
 
 // ── Export per browser + Node ────────────────────────────────────────────
 const _exportsFarmaci = {
-  farmaciOrdinaPerDosaggio, farmaciUnisciProdotti, farmaciPertinenti,
+  farmaciOrdinaPerDosaggio, farmaciUnisciProdotti, farmaciPertinenti, farmaciSoloAic,
   AIFA_API_RICERCA, AIFA_SITO, REGIMI_FORNITURA, SEZIONI_STUPEFACENTI, FARMACI_PROMPT_FOTO,
   farmaciTestoRicerca, farmaciUrlRicerca, farmaciSezioneStupefacenti, farmaciClasse,
   prodottiDaRispostaAifa, farmaciRicetta, farmaciEsitoConfezione, farmaciTestoDpc,

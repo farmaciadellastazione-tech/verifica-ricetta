@@ -16,7 +16,7 @@ const {
   farmaciTestoRicerca, farmaciUrlRicerca, farmaciSezioneStupefacenti, farmaciClasse,
   prodottiDaRispostaAifa, farmaciRicetta, farmaciEsitoConfezione, farmaciTestoDpc,
   farmaciRaggruppa, farmaciCercaAifa, farmaciDaFoto, farmaciRicercaDaFoto,
-  farmaciOrdinaPerDosaggio, farmaciPertinenti, cercaDpc, contingentato, elencoDpc,
+  farmaciOrdinaPerDosaggio, farmaciPertinenti, farmaciSoloAic, cercaDpc, contingentato, elencoDpc,
 } = globalThis;
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -302,6 +302,41 @@ describe('ricerca con piu\' parole: "voltaren gel"', () => {
     const r = await farmaciCercaAifa('voltaren gel', { fetch: fetchVg(chieste), maxPagine: 2 });
     expect(chieste.sort()).toEqual([0, 1]);
     expect(r.troncato).toBe(true);
+  });
+});
+
+// Richiesta dal banco del 21/12/2026: passando il codice (AIC, anche letto dal
+// lettore di codici a barre come "A038744189") deve uscire la confezione precisa,
+// non tutte le confezioni della forma (Xarelto 20 mg: 9, in classe A e C).
+describe('ricerca per AIC: solo quella confezione', () => {
+  const fetchXarelto = async () => ({ ok: true, status: 200, json: async () => fixture('xarelto') });
+
+  it('AIC di Xarelto 20 mg 28 cpr (classe A): una sola confezione, in DPC', async () => {
+    const r = await farmaciCercaAifa('038744189', { fetch: fetchXarelto });
+    expect(r.aic).toBe('038744189');
+    expect(r.prodotti).toHaveLength(1);
+    expect(r.prodotti[0].confezioni.map(c => c.aic)).toEqual(['038744189']);
+    const { gruppi, nonInCommercio } = farmaciRaggruppa(r.prodotti[0], DPC);
+    expect(gruppi).toHaveLength(1);
+    expect(nonInCommercio).toEqual([]);
+    expect(gruppi[0].esito.classe.codice).toBe('A');
+    expect(gruppi[0].esito.dpc).toMatchObject({ confezione: true });
+  });
+
+  it('codice a barre "A038744191" (98 cpr, classe C): solo quella, senza DPC', async () => {
+    const r = await farmaciCercaAifa('A038744191', { fetch: fetchXarelto });
+    expect(r.prodotti.flatMap(p => p.confezioni.map(c => c.aic))).toEqual(['038744191']);
+    expect(farmaciRaggruppa(r.prodotti[0], DPC).gruppi[0].esito).toMatchObject({ dpc: null, classe: { codice: 'C' } });
+  });
+
+  it('ricerca per nome: nessun filtro sulle confezioni', async () => {
+    const r = await farmaciCercaAifa('xarelto', { fetch: fetchXarelto });
+    expect(r.aic).toBe('');
+    expect(r.prodotti.find(p => p.forma.startsWith('20 mg')).confezioni.length).toBeGreaterThan(1);
+  });
+
+  it('AIC non tra le confezioni restituite: nessun risultato inventato', () => {
+    expect(farmaciSoloAic(prodotti('xarelto'), '999999999')).toEqual([]);
   });
 });
 
