@@ -17,6 +17,7 @@ const {
   prodottiDaRispostaAifa, farmaciRicetta, farmaciEsitoConfezione, farmaciTestoDpc,
   farmaciRaggruppa, farmaciCercaAifa, farmaciDaFoto, farmaciRicercaDaFoto,
   farmaciOrdinaPerDosaggio, farmaciPertinenti, farmaciSoloAic, farmaciPertinentiFoto, FARMACI_PROMPT_FOTO, farmaciUnisciProdotti,
+  farmaciAdempimenti,
   cercaDpc, contingentato, elencoDpc,
 } = globalThis;
 
@@ -436,6 +437,131 @@ describe('foto: forma farmaceutica letta (Aulin bustine, non gel)', () => {
     expect(farmaciPertinentiFoto(pp, { nome: 'Aulin' })).toEqual({ pertinenti: pp, altri: [] });
     expect(farmaciPertinentiFoto(pp, { nome: 'Aulin', forma: 'sciroppo' })).toEqual({ pertinenti: pp, altri: [] });
     expect(farmaciPertinentiFoto(pp, null)).toEqual({ pertinenti: pp, altri: [] });
+  });
+});
+
+// Richiesta del 21/12/2026: rendere evidenti gli adempimenti del farmacista
+// (documento, conservazione, timbro, registro...). Fonti verificate: art. 88-94
+// D.Lgs. 219/2006 (Normattiva), art. 45 DPR 309/90 e riepilogo Federfarma
+// stupefacenti (Drive). Data e timbro su RR/RNR comuni: buona pratica (scelta
+// dell'utente), non obbligo di legge.
+describe('adempimenti del farmacista', () => {
+  const adempimenti = (nome, forma, classe) => {
+    const g = esito(nome, forma);
+    const x = classe ? g.find(y => y.esito.classe.codice === classe) : g[0];
+    return farmaciAdempimenti(x.esito);
+  };
+  const testi = aa => aa.map(a => a.testo).join(' | ');
+  const tipo = (aa, re) => (aa.find(a => re.test(a.testo)) || {}).tipo;
+
+  it('ogni adempimento ha testo, fonte e tipo', () => {
+    for (const aa of [adempimenti('ritalin', '10 mg COMPRESSA'), adempimenti('aulin', '100 mg GRANULATO'), adempimenti('xarelto', '20 mg', 'A')]) {
+      expect(aa.length).toBeGreaterThan(0);
+      for (const a of aa) {
+        expect(a.testo).toBeTruthy();
+        expect(a.fonte).toBeTruthy();
+        expect(['obbligo', 'buona-pratica', 'ssn', 'nota']).toContain(a.tipo);
+      }
+    }
+  });
+
+  it('senza ricetta (SOP/OTC): nessun adempimento di ricetta', () => {
+    expect(adempimenti('tachipirina', '62.5 mg SUPPOSTA')).toEqual([]);
+  });
+
+  it('RR comune (Tachipirina 1000): validita\' e ripetibilita\', la ricetta resta al paziente; data e timbro come buona pratica', () => {
+    const aa = adempimenti('tachipirina', '1000 mg COMPRESSA');
+    expect(testi(aa)).toMatch(/6 mesi.*10/);
+    expect(testi(aa)).toMatch(/più di una confezione/);
+    expect(testi(aa)).toMatch(/resta al paziente/);
+    expect(testi(aa)).not.toMatch(/[Rr]itirare/);
+    expect(tipo(aa, /timbro/)).toBe('buona-pratica');
+    expect(aa.find(a => /6 mesi/.test(a.testo)).fonte).toMatch(/art\. 88/);
+  });
+
+  it('RNR comune (Aulin granulato): ritirare, conservare 6 mesi, distruggere; niente registro ne\' documento', () => {
+    const aa = adempimenti('aulin', '100 mg GRANULATO');
+    expect(tipo(aa, /[Rr]itirare la ricetta/)).toBe('obbligo');
+    expect(testi(aa)).toMatch(/6 mesi/);
+    expect(testi(aa)).toMatch(/distrugg/);
+    expect(aa.find(a => /6 mesi/.test(a.testo)).fonte).toMatch(/art\. 89/);
+    expect(testi(aa)).not.toMatch(/registro|documento/i);
+    expect(tipo(aa, /timbro/)).toBe('buona-pratica');
+  });
+
+  it('sez. A (Ritalin, ricalco): documento, data e timbro, registro, 2 anni, copia all\'assistito', () => {
+    const aa = adempimenti('ritalin', '10 mg COMPRESSA');
+    const t = testi(aa);
+    expect(t).toMatch(/documento/);
+    expect(tipo(aa, /timbro della farmacia/)).toBe('obbligo');
+    expect(t).toMatch(/registro/);
+    expect(t).toMatch(/2 anni/);
+    expect(t).toMatch(/copia assistito/);
+    expect(t).not.toMatch(/Sistema TS/); // sez. A solo a ricalco
+    expect(aa.find(a => /documento/.test(a.testo)).fonte).toMatch(/DPR 309\/90|DM 10\/03\/2006/);
+  });
+
+  it('sez. C (Gardenale): ritirare, registro, 2 anni, niente documento', () => {
+    const t = testi(adempimenti('gardenale', '50 mg'));
+    expect(t).toMatch(/[Rr]itirare/);
+    expect(t).toMatch(/registro/);
+    expect(t).toMatch(/2 anni/);
+    expect(t).toMatch(/[Nn]iente documento/);
+  });
+
+  it('sez. D prima del 2009 (MS Contin): ritirare, 6 mesi, niente registro ne\' documento; dematerializzata sul Sistema TS', () => {
+    const aa = adempimenti('ms-contin', '30 mg');
+    const t = testi(aa);
+    expect(t).toMatch(/[Rr]itirare/);
+    expect(t).toMatch(/6 mesi/);
+    expect(t).toMatch(/[Nn]iente registro/);
+    expect(t).toMatch(/[Nn]iente documento/);
+    expect(tipo(aa, /timbro della farmacia/)).toBe('obbligo');
+    expect(tipo(aa, /Sistema TS/)).toBe('nota');
+  });
+
+  it('sez. D dopo il 2009 (tramadolo): documento e 2 anni', () => {
+    const e = { ricetta: farmaciRicetta(['RNR']), regimi: [{ codice: 'RNR' }], classe: farmaciClasse('A'), pt: false,
+      stupefacente: farmaciSezioneStupefacenti(['TRAMADOLO CLORIDRATO'], ['RNR']), dpc: null };
+    const t = testi(farmaciAdempimenti(e));
+    expect(t).toMatch(/documento/);
+    expect(t).toMatch(/2 anni/);
+    expect(t).not.toMatch(/6 mesi/);
+  });
+
+  it('sez. E (Xanax): data e timbro, fino a 3 volte in 30 giorni, niente documento, non si ritira', () => {
+    const t = testi(adempimenti('xanax', '0.5 mg'));
+    expect(t).toMatch(/3 volte/);
+    expect(t).toMatch(/30 giorni/);
+    expect(t).toMatch(/[Nn]iente documento/);
+    expect(t).not.toMatch(/[Rr]itirare/);
+  });
+
+  it('consegna ridotta o frazionata degli stupefacenti: annotare e avvisare il medico', () => {
+    expect(testi(adempimenti('ms-contin', '30 mg'))).toMatch(/frazionat.*medico/);
+  });
+
+  it('Xarelto 20 mg classe A: su ricetta SSN verificare il piano terapeutico ed erogare in DPC', () => {
+    const aa = adempimenti('xarelto', '20 mg', 'A');
+    expect(tipo(aa, /piano terapeutico/)).toBe('ssn');
+    expect(tipo(aa, /DPC/)).toBe('ssn');
+  });
+
+  it('limitative (RRL/RNRL): verificare il prescrittore', () => {
+    expect(testi(adempimenti('eliquis', '5 mg'))).toMatch(/prescrittore/);
+  });
+
+  it('OSP/USPL: non dispensare', () => {
+    const e = { ricetta: farmaciRicetta(['OSP']), regimi: [{ codice: 'OSP' }], classe: farmaciClasse('H'), pt: false, stupefacente: null, dpc: null };
+    const aa = farmaciAdempimenti(e);
+    expect(aa).toHaveLength(1);
+    expect(aa[0].testo).toMatch(/[Nn]on dispensare/);
+  });
+
+  it('stupefacente con sezione non deducibile: rimanda alla Tabella dei medicinali', () => {
+    const e = { ricetta: farmaciRicetta(['RNRL']), regimi: [{ codice: 'RNRL' }], classe: farmaciClasse('A'), pt: false,
+      stupefacente: { sezione: null, documento: null, testo: '' }, dpc: null };
+    expect(testi(farmaciAdempimenti(e))).toMatch(/Tabella dei medicinali/);
   });
 });
 

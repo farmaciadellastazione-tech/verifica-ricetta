@@ -70,6 +70,20 @@
   .riga b { font-weight: 700; }
   .riga.stupe { color: var(--red-800); }
   .riga.dpc { color: var(--teal-800); }
+  /* Adempimenti del farmacista: riquadro bianco ben visibile dentro l'esito */
+  .adempimenti { margin-top: 10px; background: var(--bg); border: 1.5px solid var(--border-sec); border-radius: var(--radius); padding: 10px 12px 8px; }
+  .adempimenti-titolo { font-size: 15.5px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+  .adempimenti ul { list-style: none; }
+  .adempimenti li { position: relative; padding: 6px 0 6px 26px; border-top: 0.5px solid var(--border); font-size: 15px; line-height: 1.45; color: var(--text); }
+  .adempimenti li:first-child { border-top: none; }
+  .adempimenti li::before { content: '☐'; position: absolute; left: 2px; top: 5px; font-size: 16px; color: var(--text-sec); }
+  .adempimenti li.nota { color: var(--text-sec); font-size: 14px; }
+  .adempimenti li.nota::before { content: 'ℹ'; left: 6px; font-size: 14px; }
+  .adempimenti .fonte { display: block; font-size: 12px; color: var(--text-ter); margin-top: 1px; }
+  .adempimenti .tag-ad { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin-right: 5px; vertical-align: 1px; }
+  .tag-ad.ssn { background: var(--teal-50); color: var(--teal-800); border: 0.5px solid var(--teal-100); }
+  .tag-ad.buona-pratica { background: var(--gray-50); color: var(--gray-600); border: 0.5px solid var(--gray-100); }
+  .adempimenti-nota { font-size: 12.5px; color: var(--text-ter); margin-top: 6px; line-height: 1.4; }
   .conf { margin-top: 8px; font-size: 13.5px; color: var(--text-sec); }
   .conf summary { cursor: pointer; font-weight: 600; }
   .conf ul { list-style: none; margin-top: 4px; }
@@ -132,7 +146,7 @@
 <script src="farmaci-core.js"></script>
 <script>
 // ─── Versioning (allineato a index.html) ──────────────────────────────
-const APP_BUILD = 183;
+const APP_BUILD = 184;
 const APP_BUILD_DATE = '21/12/2026';
 document.getElementById('app-version').textContent = `Build ${APP_BUILD} · ${APP_BUILD_DATE}`;
 
@@ -218,15 +232,35 @@ function rigaConfezione(c) {
   return `<li>${escHtml(c.descrizione || 'confezione')} <span class="aic">AIC ${escHtml(c.aic)}</span>${tag}</li>`;
 }
 
+// Adempimenti del farmacista (farmaciAdempimenti): elenco a spunta con la fonte.
+const TAG_ADEMPIMENTO = { ssn: 'SSN', 'buona-pratica': 'buona pratica' };
+function renderAdempimenti(aa) {
+  if (!aa.length) return '';
+  const voci = aa.map(a => {
+    const tag = TAG_ADEMPIMENTO[a.tipo] ? `<span class="tag-ad ${a.tipo}">${TAG_ADEMPIMENTO[a.tipo]}</span>` : '';
+    return `<li class="${a.tipo}">${tag}${escHtml(a.testo)}<span class="fonte">${escHtml(a.fonte)}</span></li>`;
+  }).join('');
+  return `<div class="adempimenti">
+    <div class="adempimenti-titolo">📋 Cosa deve fare il farmacista</div>
+    <ul>${voci}</ul>
+    <div class="adempimenti-nota">Principali adempimenti per questo regime: non copre tutti i casi (preparazioni magistrali, ricetta veterinaria, requisiti della ricetta SSN).</div>
+  </div>`;
+}
+
 function renderGruppo(g) {
   const e = g.esito;
-  const regimi = e.regimi.map(r =>
-    `<div class="riga"><b>${escHtml(r.nome)}</b>${r.spiegazione ? ' — ' + escHtml(r.spiegazione) : ''}</div>`).join('');
+  const adempimenti = farmaciAdempimenti(e);
+  // Con gli adempimenti la spiegazione del regime sarebbe un doppione: solo il nome.
+  const regimi = adempimenti.length
+    ? `<div class="riga"><b>${e.regimi.map(r => escHtml(r.nome)).join(' · ')}</b></div>`
+    : e.regimi.map(r =>
+      `<div class="riga"><b>${escHtml(r.nome)}</b>${r.spiegazione ? ' — ' + escHtml(r.spiegazione) : ''}</div>`).join('');
   const classe = `<div class="riga">${escHtml(e.classe.testo)}</div>`;
   // in classe A il piano terapeutico e' gia' nel testo della classe
   const pt = e.pt && e.classe.codice !== 'A' ? '<div class="riga">Piano terapeutico previsto da AIFA.</div>' : '';
   const s = e.stupefacente;
-  const stupe = s ? `<div class="riga stupe">⚠️ <b>Stupefacente${s.sezione ? ` — Tabella dei medicinali sez. ${s.sezione}` : ''}</b>: ${escHtml(s.testo)}</div>` : '';
+  // Con la sezione nota i dettagli sono negli adempimenti; senza, resta l'avviso.
+  const stupe = s ? `<div class="riga stupe">⚠️ <b>Stupefacente${s.sezione ? ` — Tabella dei medicinali sez. ${s.sezione}` : ''}</b>${s.sezione ? '' : ': ' + escHtml(s.testo)}</div>` : '';
   const dpc = e.dpc ? `<div class="riga dpc">🏥 ${escHtml(farmaciTestoDpc(e.dpc, ELENCO_DPC && ELENCO_DPC.regione))}</div>` : '';
   const n = g.confezioni.length;
   const lista = `<ul>${g.confezioni.map(rigaConfezione).join('')}</ul>`;
@@ -235,7 +269,7 @@ function renderGruppo(g) {
     : `<details class="conf"><summary>${n} confezioni</summary>${lista}</details>`;
   return `<div class="esito liv-${e.ricetta.livello}">
     <div class="esito-titolo">${ICONA_LIVELLO[e.ricetta.livello] || ''} ${escHtml(e.ricetta.titolo)}</div>
-    ${regimi}${classe}${pt}${stupe}${dpc}${conf}
+    ${regimi}${classe}${pt}${stupe}${dpc}${renderAdempimenti(adempimenti)}${conf}
   </div>`;
 }
 
