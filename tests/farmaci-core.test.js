@@ -16,7 +16,7 @@ const {
   farmaciTestoRicerca, farmaciUrlRicerca, farmaciSezioneStupefacenti, farmaciClasse,
   prodottiDaRispostaAifa, farmaciRicetta, farmaciEsitoConfezione, farmaciTestoDpc,
   farmaciRaggruppa, farmaciCercaAifa, farmaciDaFoto, farmaciRicercaDaFoto,
-  farmaciOrdinaPerDosaggio, cercaDpc, contingentato, elencoDpc,
+  farmaciOrdinaPerDosaggio, farmaciPertinenti, cercaDpc, contingentato, elencoDpc,
 } = globalThis;
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -242,6 +242,66 @@ describe('ricerca online (fetch iniettato)', () => {
     await expect(farmaciCercaAifa('xanax', { fetch: risposta(500, {}) })).rejects.toThrow(/HTTP 500/);
     await expect(farmaciCercaAifa('xanax', { fetch: async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('x'); } }) }))
       .rejects.toThrow(/non leggibile/);
+  });
+});
+
+// Segnalazione dal banco del 21/12/2026: "voltaren gel" dava 36 risultati. L'AIFA
+// cerca solo per nome (ignora "gel"): supposte, compresse e colliri prima del gel,
+// che arrivava solo dalla seconda pagina; e ogni importatore parallelo e' un
+// risultato a se' (Voltaren 100 mg supposta 7 volte).
+describe('ricerca con piu\' parole: "voltaren gel"', () => {
+  const pagineVg = [0, 1, 2, 3].map(p => fixture(`voltaren-gel-p${p}`));
+  const fetchVg = chieste => async u => {
+    const p = Number(new URL(u).searchParams.get('page'));
+    chieste.push(p);
+    return { ok: true, status: 200, json: async () => pagineVg[p] };
+  };
+  const chiave = p => `${p.nome}|${p.forma.toLowerCase()}`;
+
+  it('scarica tutte le pagine e unisce i doppioni (stesso nome e forma)', async () => {
+    const chieste = [];
+    const r = await farmaciCercaAifa('voltaren gel', { fetch: fetchVg(chieste) });
+    expect(chieste.sort()).toEqual([0, 1, 2, 3]);
+    expect(r.totale).toBe(36);
+    const chiavi = r.prodotti.map(chiave);
+    expect(new Set(chiavi).size).toBe(chiavi.length);
+    const supposta = r.prodotti.filter(p => p.nome === 'VOLTAREN' && /100 mg supposta/i.test(p.forma));
+    expect(supposta).toHaveLength(1);
+    const confSupposte = pagineVg.flatMap(j => j.data.content)
+      .filter(c => c.medicinale.denominazioneMedicinale === 'VOLTAREN' && /100 mg SUPPOSTA/i.test(c.descrizioneFormaDosaggio))
+      .flatMap(c => c.confezioni.map(x => x.aic));
+    expect(supposta[0].confezioni.map(c => c.aic).sort()).toEqual([...new Set(confSupposte)].sort());
+  });
+
+  it('prima le forme con tutte le parole cercate (il gel), le altre a parte', async () => {
+    const r = await farmaciCercaAifa('voltaren gel', { fetch: fetchVg([]) });
+    const { pertinenti, altri } = farmaciPertinenti(r.prodotti, r.testo);
+    expect(pertinenti.length).toBeGreaterThan(0);
+    expect(pertinenti.every(p => /gel/i.test(`${p.nome} ${p.forma}`))).toBe(true);
+    expect(pertinenti.map(p => p.forma)).toEqual(expect.arrayContaining(['1 % GEL', '2 % GEL']));
+    expect(altri.some(p => /supposta/i.test(p.forma))).toBe(true);
+    expect(pertinenti.length + altri.length).toBe(r.prodotti.length);
+    // Voltaren Emulgel e' da banco
+    expect(farmaciRaggruppa(pertinenti[0], DPC).gruppi[0].esito.ricetta.livello).toBe('no');
+  });
+
+  it('parole che non filtrano nulla, solo il nome o un AIC: tutto pertinente', () => {
+    const pp = prodotti('xarelto');
+    expect(farmaciPertinenti(pp, 'xarelto')).toEqual({ pertinenti: pp, altri: [] });
+    expect(farmaciPertinenti(pp, 'xarelto sciroppo')).toEqual({ pertinenti: pp, altri: [] });
+    expect(farmaciPertinenti(pp, '038744189')).toEqual({ pertinenti: pp, altri: [] });
+  });
+
+  it('dosaggio tra le parole: "xarelto 15" porta in cima il 15 mg', () => {
+    const { pertinenti } = farmaciPertinenti(prodotti('xarelto'), 'xarelto 15');
+    expect(pertinenti.every(p => /15/.test(p.forma))).toBe(true);
+  });
+
+  it('al massimo maxPagine pagine: lo dice (troncato)', async () => {
+    const chieste = [];
+    const r = await farmaciCercaAifa('voltaren gel', { fetch: fetchVg(chieste), maxPagine: 2 });
+    expect(chieste.sort()).toEqual([0, 1]);
+    expect(r.troncato).toBe(true);
   });
 });
 
