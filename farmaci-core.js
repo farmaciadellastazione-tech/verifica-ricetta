@@ -1,0 +1,334 @@
+// farmaci-core.js — "Che ricetta serve?": dal nome (o AIC) di un farmaco al
+// regime di dispensazione, alla classe SSN, alla sezione stupefacenti e alla
+// DPC regionale. Usato da farmaci.html.
+//
+// Fonte dei dati del medicinale: Banca Dati Farmaci AIFA, interrogata online
+// (la stessa che alimenta medicinali.aifa.gov.it; CORS aperto, nessuna chiave).
+// Non e' un'API documentata: se AIFA ne cambia il formato, prodottiDaRispostaAifa
+// lo segnala con un errore chiaro invece di mostrare dati sbagliati.
+//
+// Cosa NON dice l'AIFA e viene aggiunto qui:
+//   • la sezione della Tabella dei medicinali (DPR 309/90), dedotta dal regime
+//     AIFA + principio attivo con le stesse regole del prompt di index.html
+//     (blocchi "VALIDITA' RICETTA BIANCA" e "REGOLA PRIORITARIA SUL DOCUMENTO");
+//   • la DPC, che e' regionale: cercaDpc/contingentato di dpc-core.js sull'elenco
+//     della regione della farmacia (dpc-liguria.js).
+//
+// Logica pura come dpc-core.js: farmaci.html via <script src>, vitest via import.
+// I nomi delle funzioni hanno il prefisso "farmaci"/"_far" per non scontrarsi
+// con gli altri script classici (spazio globale condiviso).
+
+const AIFA_API_RICERCA = 'https://api.aifa.gov.it/aifa-bdf-eif-be/1.0.0/formadosaggio/ricerca';
+const AIFA_SITO = 'https://medicinali.aifa.gov.it';
+
+// ── Testo da cercare ─────────────────────────────────────────────────────
+// Un AIC (9 cifre, anche "A012745143" o "AIC n. 012745143") vince sul nome.
+function farmaciTestoRicerca(input) {
+  const t = String(input == null ? '' : input).replace(/\s+/g, ' ').trim();
+  const aic = t.match(/(?:^|\D)(\d{9})(?:\D|$)/);
+  if (aic) return aic[1];
+  return t;
+}
+
+function farmaciUrlRicerca(testo, pagina = 0) {
+  return `${AIFA_API_RICERCA}?query=${encodeURIComponent(testo)}&spellingCorrection=true&page=${pagina}`;
+}
+
+// ── Regimi di fornitura (classificazione ai fini della fornitura) ────────
+// Testi allineati al prompt di index.html; articoli del D.Lgs. 219/2006 citati
+// solo dove gia' verificati (88 RR, 89 RNR, 92 OSP).
+const REGIMI_FORNITURA = {
+  OTC: { nome: 'Senza ricetta — da banco (OTC)', ricetta: false,
+    spiegazione: 'Medicinale da banco: si vende senza ricetta.' },
+  SOP: { nome: 'Senza ricetta (SOP)', ricetta: false,
+    spiegazione: 'Senza obbligo di prescrizione, non da banco: si vende senza ricetta, consigliato dal farmacista.' },
+  RR: { nome: 'Ricetta ripetibile (RR)', ricetta: true,
+    spiegazione: 'Valida 6 mesi, fino a 10 erogazioni; se il medico prescrive più di una confezione non è ripetibile (art. 88 D.Lgs. 219/2006).' },
+  RNR: { nome: 'Ricetta non ripetibile (RNR)', ricetta: true,
+    spiegazione: 'Una ricetta per ogni erogazione, valida 30 giorni escluso quello di emissione; la ricetta si trattiene (art. 89 D.Lgs. 219/2006).' },
+  RRL: { nome: 'Ricetta limitativa ripetibile (RRL)', ricetta: true,
+    spiegazione: 'Prescrizione di centro ospedaliero o dello specialista indicato da AIFA; ripetibile come la RR.' },
+  RNRL: { nome: 'Ricetta limitativa non ripetibile (RNRL)', ricetta: true,
+    spiegazione: 'Prescrizione di centro ospedaliero o dello specialista indicato da AIFA, da rinnovare volta per volta.' },
+  RMR: { nome: 'Ricetta ministeriale a ricalco (RMR)', ricetta: true,
+    spiegazione: 'Modulo ministeriale a ricalco (DM 10/03/2006): un solo medicinale, terapia fino a 30 giorni, validità 30 giorni; documento del ritirante.' },
+  OSP: { nome: 'Uso ospedaliero (OSP)', ricetta: true, nonVendibile: true,
+    spiegazione: 'Riservato all\'ospedale: non dispensabile al pubblico in farmacia (art. 92 D.Lgs. 219/2006).' },
+  USPL: { nome: 'Uso esclusivo dello specialista (USPL)', ricetta: true, nonVendibile: true,
+    spiegazione: 'Utilizzabile solo dallo specialista: non dispensabile al pubblico in farmacia.' },
+};
+
+// ── Sezione della Tabella dei medicinali (DPR 309/90) ────────────────────
+// Principi attivi dei medicinali stupefacenti/psicotropi (radici, minuscole
+// senza accenti). Pregabalin, gabapentin, lacosamide NON ci sono (sostanze in
+// tab. V ma medicinali fuori dalla Tabella dei medicinali); cannabidiolo nemmeno
+// (Epidyolex non e' stupefacente: le composizioni di CBD da estratti di cannabis
+// non sono medicinali AIFA).
+const _FAR_STUPEFACENTI = [
+  // oppioidi
+  'morfin', 'ossicodon', 'oxicodon', 'idromorfon', 'fentanil', 'fentanyl', 'sufentanil', 'remifentanil',
+  'alfentanil', 'metadon', 'levometadon', 'buprenorfin', 'codein', 'diidrocodein', 'idrocodon',
+  'ossimorfon', 'tapentadol', 'tramadol', 'petidin', 'difenossilat', 'difenossin',
+  // stimolanti, anestetici
+  'metilfenidat', 'lisdexamfetamin', 'dexamfetamin', 'ketamin', 'esketamin',
+  // benzodiazepine e Z-drugs
+  'alprazolam', 'lorazepam', 'bromazepam', 'delorazepam', 'lormetazepam', 'diazepam', 'clonazepam',
+  'triazolam', 'zolpidem', 'zopiclon', 'zaleplon', 'oxazepam', 'temazepam', 'flurazepam', 'prazepam',
+  'bentazepam', 'etizolam', 'brotizolam', 'nitrazepam', 'midazolam', 'remimazolam', 'clordiazepossid',
+  'clorazepat', 'clobazam', 'ketazolam', 'pinazepam', 'clotiazepam', 'quazepam', 'flunitrazepam', 'estazolam',
+  // barbiturici, GHB, cannabinoidi
+  'fenobarbital', 'barbexaclon', 'pentazocin', 'oxibat', 'idrossibutirr', 'tetraidrocannabinol',
+  'dronabinol', 'nabilon', 'nabiximol',
+];
+const _FAR_SEZ_B = ['oxibat', 'idrossibutirr', 'tetraidrocannabinol', 'dronabinol', 'nabilon', 'nabiximol'];
+const _FAR_SEZ_C = ['fenobarbital', 'barbexaclon', 'pentazocin'];
+// Sostanze entrate in sez. D dopo il 15/06/2009: documento del ritirante anche
+// su RNR (art. 45 c. 6-bis DPR 309/90).
+const _FAR_SEZ_D_POST_2009 = ['tramadol', 'tapentadol', 'remimazolam'];
+
+function _farTesto(t) {
+  return String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+function _farContiene(principi, radici) {
+  const parole = _farTesto(principi.join(' ')).split(/[^a-z]+/).filter(Boolean);
+  return radici.some(r => parole.some(p => p.startsWith(r)));
+}
+
+const SEZIONI_STUPEFACENTI = {
+  A: 'Ricetta a ricalco, registro di entrata/uscita, documento del ritirante, conservazione 2 anni; validità 30 giorni.',
+  B: 'Ricetta non ripetibile trattenuta, validità 30 giorni; registro di entrata/uscita e conservazione 2 anni; niente documento del ritirante.',
+  C: 'Ricetta non ripetibile trattenuta, validità 30 giorni; registro di entrata/uscita e conservazione 2 anni; niente documento del ritirante.',
+  D: 'Ricetta non ripetibile trattenuta, validità 30 giorni; niente registro.',
+  E: 'Ricetta ripetibile: validità 30 giorni, al massimo 3 erogazioni in tutto; se il medico prescrive più di una confezione non è ripetibile. Niente documento del ritirante.',
+};
+
+// principi: ['MORFINA SOLFATO'], regimi: ['RNR'] -> null se non stupefacente,
+// altrimenti { sezione: 'A'..'E' | null, testo, documento: bool|null }.
+// La sezione dipende dal MEDICINALE (forma/dose), non solo dalla sostanza: la
+// si ricava dal regime AIFA della confezione (ricalco = A; RNR = D; RR = E)
+// salvo GHB/cannabinoidi (B) e barbiturici (C), come nel prompt.
+function farmaciSezioneStupefacenti(principi, regimi) {
+  const pp = (principi || []).filter(Boolean);
+  const rr = regimi || [];
+  if (!pp.length || !_farContiene(pp, _FAR_STUPEFACENTI)) return null;
+  const esito = (sezione, documento) => ({
+    sezione,
+    documento,
+    testo: sezione ? SEZIONI_STUPEFACENTI[sezione]
+      : 'Medicinale con sostanza stupefacente o psicotropa: verificare la sezione nella Tabella dei medicinali (DPR 309/90).',
+  });
+  if (rr.includes('RMR')) return esito('A', true);
+  if (_farContiene(pp, _FAR_SEZ_B)) return esito('B', false);
+  if (_farContiene(pp, _FAR_SEZ_C)) return esito('C', false);
+  if (rr.includes('RNR') || rr.includes('RNRL')) {
+    const post2009 = _farContiene(pp, _FAR_SEZ_D_POST_2009);
+    const r = esito('D', post2009);
+    r.testo += post2009
+      ? ' Sostanza entrata in sez. D dopo il 15/06/2009: documento del ritirante e conservazione 2 anni (art. 45 c. 6-bis DPR 309/90).'
+      : ' Niente documento del ritirante (sostanza in sez. D prima del 15/06/2009); conservazione 6 mesi.';
+    return r;
+  }
+  if (rr.includes('RR') || rr.includes('RRL')) return esito('E', false);
+  return esito(null, null);
+}
+
+// ── Classe di rimborsabilita' ────────────────────────────────────────────
+function farmaciClasse(codice, pianoTerapeutico) {
+  const c = String(codice || '').trim();
+  const pt = pianoTerapeutico ? ' con piano terapeutico' : '';
+  if (c === 'A') return { codice: 'A', ssn: true,
+    testo: `Classe A: a carico del SSN su ricetta SSN${pt}; su ricetta bianca a pagamento.` };
+  if (c === 'H') return { codice: 'H', ssn: false,
+    testo: 'Classe H: a carico del SSN solo in ospedale o in distribuzione diretta, non su ricetta SSN in farmacia.' };
+  if (/^cnn$/i.test(c)) return { codice: 'C(nn)', ssn: false,
+    testo: 'Classe C(nn): non ancora valutata per la rimborsabilità, a carico dell\'assistito.' };
+  if (/^c/i.test(c)) return { codice: c, ssn: false, testo: `Classe ${c}: a carico dell'assistito.` };
+  return { codice: c || '?', ssn: false, testo: 'Classe di rimborsabilità non indicata da AIFA.' };
+}
+
+// ── Risposta AIFA -> prodotti ────────────────────────────────────────────
+function _farPulisci(t) {
+  return String(t == null ? '' : t).replace(/["“”«»]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function _farSi(v) { return v === 1 || v === '1' || v === true; }
+
+// { totale, pagine, pagina, prodotti: [{ nome, forma, principi, atc, pt,
+//   confezioni: [{ aic, descrizione, regimi, classe, pt, inCommercio, carente,
+//   importazioneParallela }] }] }
+function prodottiDaRispostaAifa(json) {
+  const d = json && json.data;
+  if (!d || !Array.isArray(d.content)) {
+    throw new Error('Risposta AIFA in un formato inatteso: la ricerca online va aggiornata.');
+  }
+  const prodotti = d.content.map(c => {
+    const principi = Array.isArray(c.principiAttiviIt) ? c.principiAttiviIt.filter(Boolean) : [];
+    return {
+      nome: _farPulisci(c.medicinale && c.medicinale.denominazioneMedicinale),
+      forma: _farPulisci(c.descrizioneFormaDosaggio),
+      principi,
+      atc: Array.isArray(c.codiceAtc) ? c.codiceAtc.filter(Boolean).join(', ') : '',
+      pt: _farSi(c.pianoTerapeutico),
+      confezioni: (Array.isArray(c.confezioni) ? c.confezioni : []).map(x => ({
+        aic: String(x.aic || '').padStart(9, '0'),
+        descrizione: _farPulisci(x.denominazionePackage),
+        regimi: (Array.isArray(x.classiFornitura) ? x.classiFornitura : []).map(r => String(r).trim().toUpperCase()).filter(Boolean),
+        classe: String(x.classeRimborsabilita || '').trim(),
+        pt: _farSi(x.pianoTerapeutico),
+        inCommercio: _farSi(x.flagCommercio),
+        carente: _farSi(x.flagCarenza),
+        importazioneParallela: Boolean(x.denImportazioneParallela || x.aic6ImportazioneParallela),
+      })),
+    };
+  });
+  // Prima i prodotti con almeno una confezione in commercio (stabile).
+  const ordinati = prodotti
+    .map((p, i) => ({ p, i, c: p.confezioni.some(x => x.inCommercio) ? 0 : 1 }))
+    .sort((a, b) => a.c - b.c || a.i - b.i)
+    .map(o => o.p);
+  return {
+    totale: Number(d.totalElements) || prodotti.length,
+    pagine: Number(d.totalPages) || 1,
+    pagina: Number(d.number) || 0,
+    prodotti: ordinati,
+  };
+}
+
+// ── Esito per una confezione ─────────────────────────────────────────────
+// ricetta.livello: 'no' (senza ricetta) | 'si' | 'ricalco' | 'non-vendibile' | 'ignoto'
+function farmaciRicetta(regimi) {
+  const noti = (regimi || []).filter(r => REGIMI_FORNITURA[r]);
+  if (!noti.length) return { livello: 'ignoto', titolo: 'Regime di dispensazione non indicato da AIFA' };
+  if (noti.includes('RMR')) return { livello: 'ricalco', titolo: 'Serve la ricetta a ricalco (RMR)' };
+  const vendibili = noti.filter(r => !REGIMI_FORNITURA[r].nonVendibile);
+  if (!vendibili.length) return { livello: 'non-vendibile', titolo: 'Non dispensabile al pubblico in farmacia' };
+  if (vendibili.every(r => !REGIMI_FORNITURA[r].ricetta)) return { livello: 'no', titolo: 'Senza ricetta' };
+  return { livello: 'si', titolo: 'Serve la ricetta' };
+}
+
+// dpc: { cerca(riga), contingentato(riga) } (dpc-core.js); senza, niente DPC.
+function farmaciEsitoConfezione(conf, prodotto, dpc) {
+  const ricetta = farmaciRicetta(conf.regimi);
+  const regimi = conf.regimi.map(codice => ({ codice, ...(REGIMI_FORNITURA[codice] || { nome: codice, spiegazione: '' }) }));
+  const classe = farmaciClasse(conf.classe, conf.pt);
+  const stupefacente = farmaciSezioneStupefacenti(prodotto.principi, conf.regimi);
+  let dpcEsito = null;
+  // La DPC riguarda i farmaci di classe A erogati su ricetta SSN.
+  if (dpc && classe.codice === 'A' && ricetta.livello !== 'non-vendibile') {
+    const riga = { farmaco: `${prodotto.nome} ${prodotto.forma} ${conf.descrizione}`, aic: conf.aic, principio_attivo: prodotto.principi.join(' / ') };
+    const t = dpc.cerca(riga);
+    if (t) {
+      const cont = dpc.contingentato ? dpc.contingentato(riga) : null;
+      dpcEsito = {
+        confezione: t.livello === 'aic',
+        esaurimento: Boolean(t.esaurimento),
+        contingentato: cont ? cont.nome : '',
+      };
+    }
+  }
+  return { ricetta, regimi, classe, pt: conf.pt, stupefacente, dpc: dpcEsito };
+}
+
+// Testo DPC per l'utente (regione = nome dell'elenco, es. 'Liguria').
+function farmaciTestoDpc(dpc, regione) {
+  if (!dpc) return '';
+  const r = regione ? ` ${regione}` : '';
+  let t = dpc.confezione
+    ? `In DPC${r}: confezione nell'elenco regionale. Su ricetta SSN si eroga in distribuzione per conto.`
+    : `Principio attivo in DPC${r}: su ricetta SSN si eroga in distribuzione per conto (questa confezione non è nell'elenco: verificare il marchio).`;
+  if (dpc.esaurimento) t += ' Ad esaurimento scorte.';
+  if (dpc.contingentato) t += ` Contingentato: al massimo una confezione per ricetta (${dpc.contingentato}).`;
+  return t;
+}
+
+// Raggruppa le confezioni con lo stesso esito (per non ripetere 9 volte "RR,
+// classe A" su Xarelto): [{ chiave, esito, confezioni }]. Le confezioni non in
+// commercio finiscono a parte (nonInCommercio) e non contano se ce n'e' almeno
+// una in commercio.
+function farmaciRaggruppa(prodotto, dpc) {
+  const inComm = prodotto.confezioni.filter(c => c.inCommercio);
+  const fuori = prodotto.confezioni.filter(c => !c.inCommercio);
+  const daMostrare = inComm.length ? inComm : fuori;
+  const gruppi = new Map();
+  for (const c of daMostrare) {
+    const esito = farmaciEsitoConfezione(c, prodotto, dpc);
+    const chiave = JSON.stringify([c.regimi, esito.classe.codice, esito.pt, esito.stupefacente && esito.stupefacente.sezione, esito.dpc]);
+    if (!gruppi.has(chiave)) gruppi.set(chiave, { chiave, esito, confezioni: [] });
+    gruppi.get(chiave).confezioni.push(c);
+  }
+  return {
+    gruppi: [...gruppi.values()],
+    soloNonInCommercio: !inComm.length && fuori.length > 0,
+    nonInCommercio: inComm.length ? fuori : [],
+  };
+}
+
+// fetch iniettato (test): ricerca AIFA di una pagina -> prodottiDaRispostaAifa.
+async function farmaciCercaAifa(input, { fetch: f = globalThis.fetch, pagina = 0, timeoutMs = 15000 } = {}) {
+  const testo = farmaciTestoRicerca(input);
+  if (!testo) return { testo, totale: 0, pagine: 0, pagina: 0, prodotti: [] };
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  let res;
+  try {
+    res = await f(farmaciUrlRicerca(testo, pagina), { headers: { Accept: 'application/json' }, signal: ctrl ? ctrl.signal : undefined });
+  } catch (e) {
+    throw new Error('AIFA non raggiungibile: controlla la connessione e riprova.');
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  if (!res.ok) throw new Error(`AIFA ha risposto con un errore (HTTP ${res.status}): riprova tra poco.`);
+  let json;
+  try { json = await res.json(); } catch (e) {
+    throw new Error('Risposta AIFA non leggibile: riprova tra poco.');
+  }
+  return { testo, ...prodottiDaRispostaAifa(json) };
+}
+
+// ── Foto della confezione: prompt e lettura della risposta di Gemini ─────
+const FARMACI_PROMPT_FOTO = `Sei un lettore di confezioni di medicinali italiani. Dalla foto (scatola, blister, flacone o ricetta) leggi il medicinale principale.
+Rispondi SOLO con JSON: {"nome": "", "dosaggio": "", "aic": "", "principio_attivo": ""}
+- nome: nome commerciale come stampato (es. "Tachipirina", "Xarelto", "Amoxicillina Teva"); vuoto se non leggibile.
+- dosaggio: es. "1000 mg", "20 mg"; vuoto se non leggibile.
+- aic: codice AIC di 9 cifre (spesso dopo "AIC n." o "A.I.C."), solo cifre; vuoto se non leggibile. Non inventarlo: niente codici a barre interpretati a occhio.
+- principio_attivo: come stampato; vuoto se non leggibile.
+Non aggiungere altro testo.`;
+
+function farmaciDaFoto(raw) {
+  let j;
+  try { j = JSON.parse(String(raw || '').replace(/```json|```/g, '').trim()); } catch (e) { return null; }
+  if (!j || typeof j !== 'object') return null;
+  const s = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+  const aic = s(j.aic).replace(/\D/g, '');
+  const out = { nome: s(j.nome), dosaggio: s(j.dosaggio), aic: aic.length === 9 ? aic : '', principio_attivo: s(j.principio_attivo) };
+  if (!out.nome && !out.aic && !out.principio_attivo) return null;
+  return out;
+}
+
+// Cosa cercare dopo la foto: AIC se letto, altrimenti il nome, altrimenti il
+// principio attivo.
+function farmaciRicercaDaFoto(letto) {
+  if (!letto) return '';
+  return letto.aic || letto.nome || letto.principio_attivo || '';
+}
+
+// Dosaggio letto dalla foto ("20 mg", "0,5 mg"): i prodotti con quel dosaggio
+// nella forma vanno in cima (stabile), gli altri restano visibili sotto.
+function farmaciOrdinaPerDosaggio(prodotti, dosaggio) {
+  const num = String(dosaggio || '').replace(',', '.').match(/\d+(?:\.\d+)?/);
+  if (!num) return prodotti;
+  const n = String(Number(num[0]));
+  const ha = p => (String(p.forma).replace(/,/g, '.').match(/\d+(?:\.\d+)?/g) || []).some(x => String(Number(x)) === n);
+  return prodotti.map((p, i) => ({ p, i, k: ha(p) ? 0 : 1 }))
+    .sort((a, b) => a.k - b.k || a.i - b.i).map(o => o.p);
+}
+
+// ── Export per browser + Node ────────────────────────────────────────────
+const _exportsFarmaci = {
+  farmaciOrdinaPerDosaggio,
+  AIFA_API_RICERCA, AIFA_SITO, REGIMI_FORNITURA, SEZIONI_STUPEFACENTI, FARMACI_PROMPT_FOTO,
+  farmaciTestoRicerca, farmaciUrlRicerca, farmaciSezioneStupefacenti, farmaciClasse,
+  prodottiDaRispostaAifa, farmaciRicetta, farmaciEsitoConfezione, farmaciTestoDpc,
+  farmaciRaggruppa, farmaciCercaAifa, farmaciDaFoto, farmaciRicercaDaFoto,
+};
+Object.assign(globalThis, _exportsFarmaci);
+if (typeof module !== 'undefined' && module.exports) module.exports = _exportsFarmaci;

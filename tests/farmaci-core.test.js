@@ -1,0 +1,323 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import '../dpc-core.js';
+import '../dpc-liguria.js';
+import '../farmaci-core.js';
+import { FILE_CON_BUILD, currentAppBuild } from '../tools/bump-build.mjs';
+
+// "Che ricetta serve?" (farmaci.html, 21/12/2026): dal nome o AIC al regime di
+// dispensazione AIFA, classe, sezione stupefacenti e DPC Liguria. Le fixture in
+// tests/fixtures/aifa/ sono risposte reali della Banca Dati Farmaci AIFA
+// (api.aifa.gov.it, 21/12/2026).
+const {
+  farmaciTestoRicerca, farmaciUrlRicerca, farmaciSezioneStupefacenti, farmaciClasse,
+  prodottiDaRispostaAifa, farmaciRicetta, farmaciEsitoConfezione, farmaciTestoDpc,
+  farmaciRaggruppa, farmaciCercaAifa, farmaciDaFoto, farmaciRicercaDaFoto,
+  farmaciOrdinaPerDosaggio, cercaDpc, contingentato, elencoDpc,
+} = globalThis;
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const leggi = f => readFileSync(resolve(ROOT, f), 'utf8');
+const fixture = nome => JSON.parse(leggi(`tests/fixtures/aifa/${nome}.json`));
+const prodotti = nome => prodottiDaRispostaAifa(fixture(nome)).prodotti;
+const DPC = { cerca: r => cercaDpc(r), contingentato: r => contingentato(r) };
+// Primo gruppo di confezioni in commercio del prodotto con quella forma.
+const esito = (nome, forma) => {
+  const p = prodotti(nome).find(x => x.forma.toLowerCase().includes(forma.toLowerCase()));
+  if (!p) throw new Error(`${nome}: forma ${forma} non trovata`);
+  return farmaciRaggruppa(p, DPC).gruppi;
+};
+
+describe('testo da cercare', () => {
+  it('un AIC di 9 cifre vince sul resto del testo', () => {
+    expect(farmaciTestoRicerca('AIC n. 012745143')).toBe('012745143');
+    expect(farmaciTestoRicerca('A012745143')).toBe('012745143');
+    expect(farmaciTestoRicerca('  Xarelto   20 mg ')).toBe('Xarelto 20 mg');
+    expect(farmaciTestoRicerca(null)).toBe('');
+  });
+
+  it('URL della ricerca AIFA con il testo codificato', () => {
+    expect(farmaciUrlRicerca('ms contin', 2)).toBe(
+      'https://api.aifa.gov.it/aifa-bdf-eif-be/1.0.0/formadosaggio/ricerca?query=ms%20contin&spellingCorrection=true&page=2');
+  });
+});
+
+describe('risposta AIFA -> prodotti', () => {
+  it('legge nome, forma, principi, confezioni con regime e classe', () => {
+    const r = prodottiDaRispostaAifa(fixture('tachipirina'));
+    expect(r.totale).toBe(21);
+    expect(r.pagine).toBe(3);
+    const p = r.prodotti[0];
+    expect(p.nome).toBe('TACHIPIRINA');
+    expect(p.principi).toEqual(['PARACETAMOLO']);
+    expect(p.confezioni[0]).toMatchObject({ aic: '012745143', regimi: ['RR'], classe: 'C', inCommercio: true });
+    expect(p.confezioni[0].descrizione).not.toMatch(/"/);
+  });
+
+  it('prima i prodotti con almeno una confezione in commercio', () => {
+    const pp = prodotti('tachipirina');
+    const primoFuori = pp.findIndex(p => !p.confezioni.some(c => c.inCommercio));
+    expect(primoFuori).toBeGreaterThan(0);
+    expect(pp.slice(primoFuori).every(p => !p.confezioni.some(c => c.inCommercio))).toBe(true);
+  });
+
+  it('formato inatteso: errore chiaro, non un elenco vuoto', () => {
+    expect(() => prodottiDaRispostaAifa({ status: 200, data: null })).toThrow(/formato inatteso/);
+    expect(() => prodottiDaRispostaAifa({ data: { items: [] } })).toThrow(/formato inatteso/);
+  });
+});
+
+describe('serve la ricetta?', () => {
+  it('Tachipirina: 1000 mg con ricetta ripetibile, supposte neonati senza ricetta', () => {
+    const cpr = esito('tachipirina', '1000 mg COMPRESSA');
+    expect(cpr[0].esito.ricetta).toMatchObject({ livello: 'si' });
+    expect(cpr[0].esito.regimi.map(r => r.codice)).toEqual(['RR']);
+    expect(cpr[0].esito.classe.codice).toBe('C');
+    expect(esito('tachipirina', '62.5 mg SUPPOSTA')[0].esito.ricetta).toMatchObject({ livello: 'no', titolo: 'Senza ricetta' });
+  });
+
+  it('regimi: SOP/OTC senza ricetta, RMR ricalco, OSP/USPL non vendibili', () => {
+    expect(farmaciRicetta(['OTC']).livello).toBe('no');
+    expect(farmaciRicetta(['SOP']).livello).toBe('no');
+    expect(farmaciRicetta(['RR', 'RRL']).livello).toBe('si');
+    expect(farmaciRicetta(['RMR']).livello).toBe('ricalco');
+    expect(farmaciRicetta(['OSP']).livello).toBe('non-vendibile');
+    expect(farmaciRicetta(['USPL']).livello).toBe('non-vendibile');
+    expect(farmaciRicetta(['RNRL', 'OSP']).livello).toBe('si');
+    expect(farmaciRicetta([]).livello).toBe('ignoto');
+    expect(farmaciRicetta(['XYZ']).livello).toBe('ignoto');
+  });
+
+  it('RR: 6 mesi e 10 erogazioni; RNR: 30 giorni (come nel prompt)', () => {
+    const [g] = esito('tachipirina', '1000 mg COMPRESSA');
+    expect(g.esito.regimi[0].spiegazione).toMatch(/6 mesi.*10 erogazioni/);
+    const [m] = esito('ms-contin', '30 mg');
+    expect(m.esito.regimi[0].spiegazione).toMatch(/30 giorni/);
+  });
+});
+
+describe('classe di rimborsabilita\'', () => {
+  it('A con piano terapeutico, H, C, Cnn', () => {
+    expect(farmaciClasse('A', true).testo).toMatch(/SSN.*piano terapeutico/);
+    expect(farmaciClasse('A', false).testo).not.toMatch(/piano terapeutico/);
+    expect(farmaciClasse('H').testo).toMatch(/ospedale/);
+    expect(farmaciClasse('C').ssn).toBe(false);
+    expect(farmaciClasse('Cnn').codice).toBe('C(nn)');
+    expect(farmaciClasse('').testo).toMatch(/non indicata/);
+  });
+
+  it('Xarelto 20 mg: stessa forma, confezioni in classe A (con PT) e in classe C', () => {
+    const g = esito('xarelto', '20 mg');
+    expect(g.map(x => x.esito.classe.codice).sort()).toEqual(['A', 'C']);
+    const a = g.find(x => x.esito.classe.codice === 'A');
+    expect(a.esito.pt).toBe(true);
+    expect(a.esito.regimi.map(r => r.codice)).toEqual(['RR', 'RRL']);
+  });
+});
+
+describe('sezione stupefacenti (Tabella dei medicinali, DPR 309/90)', () => {
+  it('Ritalin (metilfenidato, RMR): sez. A, ricalco', () => {
+    const [g] = esito('ritalin', '10 mg COMPRESSA');
+    expect(g.esito.ricetta.livello).toBe('ricalco');
+    expect(g.esito.stupefacente).toMatchObject({ sezione: 'A', documento: true });
+  });
+
+  it('MS Contin (morfina orale, RNR): sez. D senza documento del ritirante', () => {
+    const [g] = esito('ms-contin', '30 mg');
+    expect(g.esito.stupefacente).toMatchObject({ sezione: 'D', documento: false });
+    expect(g.esito.stupefacente.testo).toMatch(/6 mesi/);
+  });
+
+  it('Xanax (alprazolam, RR): sez. E, max 3 erogazioni', () => {
+    const [g] = esito('xanax', '0.5 mg');
+    expect(g.esito.stupefacente.sezione).toBe('E');
+    expect(g.esito.stupefacente.testo).toMatch(/3 erogazioni/);
+  });
+
+  it('Gardenale (fenobarbital): sez. C con registro', () => {
+    const [g] = esito('gardenale', '50 mg');
+    expect(g.esito.stupefacente.sezione).toBe('C');
+    expect(g.esito.stupefacente.testo).toMatch(/registro/);
+  });
+
+  it('Alcover (sodio oxibato) e Sativex (THC): sez. B', () => {
+    expect(esito('alcover', 'soluzione')[0].esito.stupefacente.sezione).toBe('B');
+    expect(esito('sativex', 'spray')[0].esito.stupefacente.sezione).toBe('B');
+  });
+
+  it('Epidyolex (cannabidiolo purificato) non e\' stupefacente', () => {
+    expect(esito('epidyolex', 'soluzione')[0].esito.stupefacente).toBeNull();
+  });
+
+  it('tramadolo e tapentadolo in sez. D: documento del ritirante (dopo il 15/06/2009)', () => {
+    expect(farmaciSezioneStupefacenti(['TRAMADOLO CLORIDRATO'], ['RNR'])).toMatchObject({ sezione: 'D', documento: true });
+    expect(farmaciSezioneStupefacenti(['TAPENTADOLO'], ['RNR']).testo).toMatch(/6-bis/);
+  });
+
+  it('non stupefacenti: pregabalin, gabapentin, paracetamolo', () => {
+    expect(farmaciSezioneStupefacenti(['PREGABALIN'], ['RNR'])).toBeNull();
+    expect(farmaciSezioneStupefacenti(['GABAPENTIN'], ['RR'])).toBeNull();
+    expect(farmaciSezioneStupefacenti(['PARACETAMOLO'], ['RR'])).toBeNull();
+  });
+
+  it('regime che non permette di dedurre la sezione: da verificare, senza inventarla', () => {
+    const s = farmaciSezioneStupefacenti(['KETAMINA CLORIDRATO'], ['OSP']);
+    expect(s.sezione).toBeNull();
+    expect(s.testo).toMatch(/verificare/);
+  });
+});
+
+describe('DPC Liguria (elenco regionale di dpc-core.js)', () => {
+  it('Xarelto 20 mg classe A: confezione nell\'elenco DPC', () => {
+    const a = esito('xarelto', '20 mg').find(x => x.esito.classe.codice === 'A');
+    expect(a.esito.dpc).toMatchObject({ confezione: true, esaurimento: false });
+    expect(farmaciTestoDpc(a.esito.dpc, 'Liguria')).toMatch(/In DPC Liguria/);
+  });
+
+  it('Xarelto in classe C: niente DPC (riguarda solo la classe A)', () => {
+    const c = esito('xarelto', '20 mg').find(x => x.esito.classe.codice === 'C');
+    expect(c.esito.dpc).toBeNull();
+  });
+
+  it('principio attivo in DPC ma confezione non in elenco: lo dice', () => {
+    const t = farmaciTestoDpc({ confezione: false, esaurimento: true, contingentato: 'Campral 333 mg 84 cpr' }, 'Liguria');
+    expect(t).toMatch(/Principio attivo in DPC Liguria/);
+    expect(t).toMatch(/esaurimento/);
+    expect(t).toMatch(/Contingentato/);
+  });
+
+  it('senza elenco DPC nessun esito DPC', () => {
+    const p = prodotti('xarelto')[0];
+    expect(farmaciEsitoConfezione(p.confezioni[0], p, null).dpc).toBeNull();
+  });
+
+  it('l\'elenco usato e\' quello della regione della farmacia', () => {
+    expect(elencoDpc().regione).toBe('Liguria');
+  });
+});
+
+describe('raggruppamento delle confezioni', () => {
+  it('confezioni con lo stesso esito in un solo gruppo; non in commercio a parte', () => {
+    const p = prodotti('xarelto').find(x => x.forma.includes('20 mg'));
+    const r = farmaciRaggruppa(p, DPC);
+    const totale = r.gruppi.reduce((n, g) => n + g.confezioni.length, 0) + r.nonInCommercio.length;
+    expect(totale).toBe(p.confezioni.length);
+    expect(r.gruppi.every(g => g.confezioni.every(c => c.inCommercio))).toBe(true);
+  });
+
+  it('nessuna confezione in commercio: le mostra comunque, segnalandolo', () => {
+    const p = { nome: 'X', forma: 'f', principi: ['PARACETAMOLO'], confezioni: [
+      { aic: '000000001', descrizione: 'a', regimi: ['SOP'], classe: 'C', pt: false, inCommercio: false }] };
+    const r = farmaciRaggruppa(p, DPC);
+    expect(r.soloNonInCommercio).toBe(true);
+    expect(r.gruppi[0].confezioni).toHaveLength(1);
+  });
+});
+
+describe('ricerca online (fetch iniettato)', () => {
+  const risposta = (status, body) => async () => ({ ok: status === 200, status, json: async () => body });
+
+  it('cerca e restituisce i prodotti, con l\'URL dell\'AIC', async () => {
+    let url = '';
+    const f = async u => { url = u; return { ok: true, status: 200, json: async () => fixture('ritalin') }; };
+    const r = await farmaciCercaAifa('AIC 035040017', { fetch: f });
+    expect(url).toContain('query=035040017');
+    expect(r.testo).toBe('035040017');
+    expect(r.prodotti[0].nome).toBe('RITALIN');
+  });
+
+  it('testo vuoto: nessuna chiamata', async () => {
+    let chiamate = 0;
+    const r = await farmaciCercaAifa('  ', { fetch: async () => { chiamate++; } });
+    expect(chiamate).toBe(0);
+    expect(r.prodotti).toEqual([]);
+  });
+
+  it('errori: rete, HTTP, JSON non valido -> messaggi in italiano', async () => {
+    await expect(farmaciCercaAifa('xanax', { fetch: async () => { throw new TypeError('Failed to fetch'); } }))
+      .rejects.toThrow(/non raggiungibile/);
+    await expect(farmaciCercaAifa('xanax', { fetch: risposta(500, {}) })).rejects.toThrow(/HTTP 500/);
+    await expect(farmaciCercaAifa('xanax', { fetch: async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('x'); } }) }))
+      .rejects.toThrow(/non leggibile/);
+  });
+});
+
+describe('foto della confezione', () => {
+  it('legge la risposta di Gemini e cerca per AIC, poi nome, poi principio', () => {
+    const l = farmaciDaFoto('```json\n{"nome":"Xarelto","dosaggio":"20 mg","aic":"038 744 189","principio_attivo":"rivaroxaban"}\n```');
+    expect(l).toEqual({ nome: 'Xarelto', dosaggio: '20 mg', aic: '038744189', principio_attivo: 'rivaroxaban' });
+    expect(farmaciRicercaDaFoto(l)).toBe('038744189');
+    expect(farmaciRicercaDaFoto({ ...l, aic: '' })).toBe('Xarelto');
+    expect(farmaciRicercaDaFoto({ nome: '', aic: '', principio_attivo: 'rivaroxaban' })).toBe('rivaroxaban');
+  });
+
+  it('AIC incompleto scartato; risposta vuota o non JSON -> null', () => {
+    expect(farmaciDaFoto('{"nome":"Xanax","aic":"1234"}').aic).toBe('');
+    expect(farmaciDaFoto('{"nome":"","aic":"","principio_attivo":""}')).toBeNull();
+    expect(farmaciDaFoto('non so')).toBeNull();
+  });
+
+  it('il dosaggio letto porta in cima i prodotti con quel dosaggio', () => {
+    const pp = prodotti('xarelto');
+    const ord = farmaciOrdinaPerDosaggio(pp, '15 mg');
+    expect(ord[0].forma).toMatch(/^15 mg/);
+    expect(ord).toHaveLength(pp.length);
+    expect(farmaciOrdinaPerDosaggio(pp, '')).toBe(pp);
+    expect(farmaciOrdinaPerDosaggio(prodotti('xanax'), '0,5 mg')[0].forma).toMatch(/^0\.5 mg/);
+  });
+});
+
+describe('farmaci.html nell\'app', () => {
+  const html = leggi('farmaci.html');
+  const scripts = [...html.matchAll(/<script src="([^"]+\.js)"><\/script>/g)].map(m => m[1]);
+
+  it('carica dpc-core.js, dpc-liguria.js e farmaci-core.js, in quest\'ordine', () => {
+    expect(scripts).toEqual(['dpc-core.js', 'dpc-liguria.js', 'farmaci-core.js']);
+  });
+
+  it('gli script si caricano insieme come nel browser, senza funzioni doppie', () => {
+    const ctx = vm.createContext({ console });
+    ctx.globalThis = ctx;
+    const dove = new Map();
+    const doppie = [];
+    for (const s of scripts) {
+      const src = leggi(s);
+      vm.runInContext(src, ctx, { filename: s });
+      for (const m of src.matchAll(/^(?:async\s+)?function\s+([\w$]+)/gm)) {
+        if (dove.has(m[1]) && dove.get(m[1]) !== s) doppie.push(`${m[1]}: ${dove.get(m[1])} e ${s}`);
+        dove.set(m[1], s);
+      }
+    }
+    expect(doppie).toEqual([]);
+    expect(typeof ctx.farmaciCercaAifa).toBe('function');
+    expect(ctx.elencoDpc().regione).toBe('Liguria');
+  });
+
+  it('l\'input foto resta nel layout (iOS PWA: niente display:none)', () => {
+    expect(html).toContain('class="foto-input"');
+    expect(html).toMatch(/\.foto-input \{ position: fixed;[^}]*opacity: 0;/);
+    expect(html).not.toMatch(/\.foto-input \{[^}]*display:\s*none/);
+  });
+
+  it('nessuna chiave Gemini nel codice: usa quella salvata sul dispositivo', () => {
+    expect(html).toContain("const API_KEY_STORAGE = 'gemini-api-key';");
+    expect(html).not.toMatch(/AIza[0-9A-Za-z_-]{20,}/);
+  });
+
+  it('index.html la collega e il service worker la mette in cache', () => {
+    expect(leggi('index.html')).toContain('href="farmaci.html"');
+    const sw = leggi('sw.js');
+    expect(sw).toContain("'./farmaci.html'");
+    expect(sw).toContain("'./farmaci-core.js'");
+  });
+
+  it('stesso numero e data di build di index.html (bump-build la aggiorna)', () => {
+    expect(FILE_CON_BUILD).toContain('farmaci.html');
+    expect(currentAppBuild(html)).toBe(currentAppBuild(leggi('index.html')));
+    const data = f => leggi(f).match(/const APP_BUILD_DATE = '([^']*)';/)[1];
+    expect(data('farmaci.html')).toBe(data('index.html'));
+  });
+});

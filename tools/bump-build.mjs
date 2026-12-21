@@ -39,7 +39,7 @@ export function setCacheName(swText, n) {
 // Pagine con un proprio footer "Build N · data" (APP_BUILD/APP_BUILD_DATE):
 // vanno bumpate tutte insieme, altrimenti restano indietro (banca-dati.html era
 // ferma alla build 60 del 06/06/2026). Il numero di riferimento è quello di index.html.
-export const FILE_CON_BUILD = ['index.html', 'banca-dati.html'];
+export const FILE_CON_BUILD = ['index.html', 'banca-dati.html', 'farmaci.html'];
 
 export function formatDateIt(d) {
   const dd = String(d.getDate()).padStart(2, '0');
