@@ -360,11 +360,13 @@ async function _farPaginaAifa(testo, pagina, f, timeoutMs) {
 
 // ── Foto della confezione: prompt e lettura della risposta di Gemini ─────
 const FARMACI_PROMPT_FOTO = `Sei un lettore di confezioni di medicinali italiani. Dalla foto (scatola, blister, flacone o ricetta) leggi il medicinale principale.
-Rispondi SOLO con JSON: {"nome": "", "dosaggio": "", "aic": "", "principio_attivo": ""}
+Rispondi SOLO con JSON: {"nome": "", "dosaggio": "", "aic": "", "principio_attivo": "", "forma": "", "confezione": ""}
 - nome: nome commerciale come stampato (es. "Tachipirina", "Xarelto", "Amoxicillina Teva"); vuoto se non leggibile.
 - dosaggio: es. "1000 mg", "20 mg"; vuoto se non leggibile.
 - aic: codice AIC di 9 cifre (spesso dopo "AIC n." o "A.I.C."), solo cifre; vuoto se non leggibile. Non inventarlo: niente codici a barre interpretati a occhio.
 - principio_attivo: come stampato; vuoto se non leggibile.
+- forma: forma farmaceutica come stampata (es. "granulato per sospensione orale", "gel", "compresse rivestite con film", "supposte", "sciroppo", "collirio"); vuoto se non leggibile.
+- confezione: contenuto della confezione come stampato (es. "30 bustine", "tubo da 50 g", "20 compresse"); vuoto se non leggibile.
 Non aggiungere altro testo.`;
 
 function farmaciDaFoto(raw) {
@@ -375,7 +377,39 @@ function farmaciDaFoto(raw) {
   const aic = s(j.aic).replace(/\D/g, '');
   const out = { nome: s(j.nome), dosaggio: s(j.dosaggio), aic: aic.length === 9 ? aic : '', principio_attivo: s(j.principio_attivo) };
   if (!out.nome && !out.aic && !out.principio_attivo) return null;
+  // forma e confezione solo se lette (servono a scegliere tra le forme)
+  if (s(j.forma)) out.forma = s(j.forma);
+  if (s(j.confezione)) out.confezione = s(j.confezione);
   return out;
+}
+
+// Parole della forma letta dalla foto, confrontate senza le vocali finali
+// ("compresse" = "compressa", "bustine" = "bustina", "fiale" = "fiala").
+const _FAR_PAROLE_FORMA_VUOTE = new Set(['per', 'con', 'da', 'di', 'del', 'della', 'in', 'uso', 'mg', 'ml', 'mcg']);
+function _farRadiciForma(testo) {
+  return _farTesto(testo).split(/[^a-z]+/)
+    .filter(w => w.length >= 2 && !_FAR_PAROLE_FORMA_VUOTE.has(w))
+    .map(w => (w.length >= 4 ? w.replace(/[aeiou]+$/, '') : w));
+}
+
+// Dopo la foto: in cima le forme con piu' parole in comune con la forma e la
+// confezione lette (nella forma AIFA o nelle descrizioni delle confezioni: l'AIFA
+// scrive "GRANULATO" nella forma e "30 BUSTINE" nella confezione). Nessuna forma
+// letta o nessuna corrispondenza: tutte pertinenti.
+function farmaciPertinentiFoto(prodotti, letto) {
+  const tutte = { pertinenti: prodotti, altri: [] };
+  const cercate = [...new Set(_farRadiciForma(letto ? `${letto.forma || ''} ${letto.confezione || ''}` : ''))];
+  if (!cercate.length) return tutte;
+  const punti = prodotti.map(p => {
+    const radici = new Set(_farRadiciForma([p.forma, p.formaFarmaceutica, ...p.confezioni.map(c => c.descrizione)].join(' ')));
+    return cercate.filter(r => radici.has(r)).length;
+  });
+  const max = Math.max(0, ...punti);
+  if (!max) return tutte;
+  return {
+    pertinenti: prodotti.filter((_, i) => punti[i] === max),
+    altri: prodotti.filter((_, i) => punti[i] !== max),
+  };
 }
 
 // Cosa cercare dopo la foto: AIC se letto, altrimenti il nome, altrimenti il
@@ -398,7 +432,7 @@ function farmaciOrdinaPerDosaggio(prodotti, dosaggio) {
 
 // ── Export per browser + Node ────────────────────────────────────────────
 const _exportsFarmaci = {
-  farmaciOrdinaPerDosaggio, farmaciUnisciProdotti, farmaciPertinenti, farmaciSoloAic,
+  farmaciOrdinaPerDosaggio, farmaciUnisciProdotti, farmaciPertinenti, farmaciSoloAic, farmaciPertinentiFoto,
   AIFA_API_RICERCA, AIFA_SITO, REGIMI_FORNITURA, SEZIONI_STUPEFACENTI, FARMACI_PROMPT_FOTO,
   farmaciTestoRicerca, farmaciUrlRicerca, farmaciSezioneStupefacenti, farmaciClasse,
   prodottiDaRispostaAifa, farmaciRicetta, farmaciEsitoConfezione, farmaciTestoDpc,
