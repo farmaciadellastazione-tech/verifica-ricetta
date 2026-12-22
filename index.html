@@ -556,7 +556,7 @@
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 190;
+const APP_BUILD = 191;
 const APP_BUILD_DATE = '22/12/2026';
 
 let tipoSelezionato = 'bianca';
@@ -568,6 +568,11 @@ let fofiTotale = 0;     // numero vero di corrispondenze, anche oltre le 5
 let righeDaFoto = null; // righe e dati della ricetta letti dall'ultima foto (per "Correggi e riverifica")
 let correzioneInCorso = false; // true tra "Correggi e riverifica" e la nuova analisi
 let fofiDatiFoto = [];  // medico + farmaci letti da Gemini sulla foto: entrano nel confronto FOFI
+// Segnalazione FOFI verificata dal farmacista ("non corrisponde", 22/12/2026)
+let fofiChiavi = [];           // chiavi di TUTTE le corrispondenze attuali (chiaveFofi)
+let fofiVerificate = new Set(); // chiavi gia' verificate in questa verifica
+let fofiOraVerifica = '';       // HH:MM della verifica, nella nota del controllo
+let fofiEsito = null;           // { conFofi, verdettoPrima }: per verificare e annullare
 
 // Singolare se n è 1, altrimenti plurale ("1 segnalazione", "2 segnalazioni").
 // Locale a index.html apposta: il banner FOFI non deve dipendere da una funzione
@@ -922,9 +927,10 @@ function cercaFOFI() {
 
   // Confronto su campi digitati + medico/farmaci letti dalla foto (dopo
   // un'analisi): punteggio, poi a parità la segnalazione più recente.
-  const trovate = cercaVoci([medico, farmaco, ...fofiDatiFoto], FOFI_DB);
-  fofiHits = trovate.voci;
+  const trovate = cercaVoci([medico, farmaco, ...fofiDatiFoto], FOFI_DB, Infinity);
+  fofiHits = trovate.voci.slice(0, 5);
   fofiTotale = trovate.totale;
+  fofiChiavi = trovate.voci.map(v => chiaveFofi(v.rec));
 
   // Token "lunghi" (>=4) per il match a parola intera dei live indicator
   // (solo sui campi digitati: indicano il campo che sta scrivendo).
@@ -971,7 +977,8 @@ function cercaFOFI() {
           <div class="fofi-match-n">${tipoBadges} ${escHtml(fofiRiferimento(h.rec))} (corrispondenza: ${h.score})</div>
           <div class="fofi-match-tx">${escHtml(h.rec.tx.substring(0, 220))}${h.rec.tx.length > 220 ? '…' : ''}</div>
         </div>`;
-      }).join('') + altre;
+      }).join('') + altre +
+      (tutteVerificate(fofiChiavi, fofiVerificate) ? `<div class="fofi-match-tx" style="margin-top:6px;color:#3B6D11;font-weight:600;">✓ Già verificate dal farmacista in questa verifica: non corrispondono.</div>` : '');
   } else {
     alertDiv.classList.remove('show');
   }
@@ -1576,6 +1583,7 @@ async function analizza() {
       fofiDatiFoto = datiFotoFofi(fofiDatiFoto, letti, correzioneInCorso);
     }
     cercaFOFI();
+    const verdettoPrima = result.verdetto; // verdetto senza l'effetto FOFI (per "Ho verificato")
     result = integraFOFI(result, { voci: fofiHits, totale: fofiTotale });
     // Righe (sigla DPC, confezioni) e dati della ricetta solo da una foto vista:
     // senza foto quelli dell'analisi precedente, mai ricavati dai campi del modulo.
@@ -1583,6 +1591,10 @@ async function analizza() {
     if (images.length) righeDaFoto = datiRighe;
     result = { ...result, ...datiRighe };
     correzioneInCorso = false; // azzerato a fine analisi riuscita e anche in caso di errore (vedi catch)
+    fofiEsito = fofiTotale ? { conFofi: result, verdettoPrima } : null;
+    // "Correggi e riverifica": le corrispondenze gia' verificate restano verificate;
+    // una nuova corrispondenza riapre l'avviso.
+    if (fofiEsito && tutteVerificate(fofiChiavi, fofiVerificate)) result = fofiVerificata(result, opzioniVerificaFofi());
     mostraRisultati(result);
     // Con esito positivo la foto non serve piu': liberala subito dalla memoria
     // (su iOS l'accumulo di immagini blocca la PWA). Con problemi resta, cosi'
@@ -1683,10 +1695,18 @@ function mostraRisultati(r) {
     <ul class="azioni-list">${tutteAzioni}</ul>
   </div>` : '';
 
-  const fofiBanner = fofiHits.length > 0 ? `<div style="margin:0 16px 14px;padding:10px 14px;background:#FFF0F0;border:1px solid #F7C1C1;border-radius:8px;font-size:14px;color:#791F1F;">
-    <strong>🚨 ${fofiTotale} ${plurale(fofiTotale, 'corrispondenza', 'corrispondenze')} nella banca dati FOFI 2025-2026</strong> — ${fofiHits.map(h=>escHtml(fofiRiferimento(h.rec))).join(', ')}${fofiTotale > fofiHits.length ? ` e altre ${fofiTotale - fofiHits.length}` : ''}<br>
+  const fofiOk = fofiEsito && tutteVerificate(fofiChiavi, fofiVerificate);
+  const fofiElenco = `${fofiHits.map(h=>escHtml(fofiRiferimento(h.rec))).join(', ')}${fofiTotale > fofiHits.length ? ` e altre ${fofiTotale - fofiHits.length}` : ''}`;
+  const fofiBanner = !(fofiHits.length > 0) ? '' : fofiOk
+    ? `<div style="margin:0 16px 14px;padding:10px 14px;background:#EAF3DE;border:1px solid #B5D88F;border-radius:8px;font-size:14px;color:#27500A;">
+    <strong>✓ Segnalazione FOFI verificata dal farmacista${fofiOraVerifica ? ` alle ${fofiOraVerifica}` : ''}</strong>: non corrisponde a ${fofiElenco}.
+    <div class="print-hide" style="margin-top:6px;">${linkBancaDatiFOFI()} <button type="button" class="fofi-link" onclick="annullaVerificaFofi()">↺ Annulla</button></div>
+  </div>`
+    : `<div style="margin:0 16px 14px;padding:10px 14px;background:#FFF0F0;border:1px solid #F7C1C1;border-radius:8px;font-size:14px;color:#791F1F;">
+    <strong>🚨 ${fofiTotale} ${plurale(fofiTotale, 'corrispondenza', 'corrispondenze')} nella banca dati FOFI 2025-2026</strong> — ${fofiElenco}<br>
     ${linkBancaDatiFOFI()}
-  </div>` : '';
+    ${fofiEsito ? `<div class="print-hide" style="margin-top:6px;font-size:13px;">Controllata la segnalazione e la ricetta non c'entra? <button type="button" class="fofi-link" onclick="verificaFofi()">✓ Ho verificato: non corrisponde</button></div>` : ''}
+  </div>`;
 
   const stileCanale = {
     DPC:           { bg:'#E6F1FB', bd:'#9CC5EE', fg:'#0C3D6B', titolo:'💉 Enoxaparina: erogazione in DPC' },
@@ -2035,6 +2055,30 @@ function clearSessione() {
   esito.hidden = false;
 }
 
+// ─── Segnalazione FOFI verificata dal farmacista ─────────────────────
+// Vale solo per gli avvisi FOFI (vedi fofiVerificata in fofi-match.js).
+function opzioniVerificaFofi() {
+  const riferimenti = fofiHits.map(h => fofiRiferimento(h.rec)).join(', ') +
+    (fofiTotale > fofiHits.length ? ` e altre ${fofiTotale - fofiHits.length}` : '');
+  return { verdettoPrima: fofiEsito && fofiEsito.verdettoPrima, riferimenti, ora: fofiOraVerifica };
+}
+
+function verificaFofi() {
+  if (!fofiEsito) return;
+  fofiChiavi.forEach(k => fofiVerificate.add(k));
+  fofiOraVerifica = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  mostraRisultati(fofiVerificata(fofiEsito.conFofi, opzioniVerificaFofi()));
+  // stessa regola di fine analisi: con esito positivo la foto si libera
+  if (fotoDaLiberare(ultimoRisultato && ultimoRisultato.verdetto)) rimuoviImg();
+}
+
+function annullaVerificaFofi() {
+  if (!fofiEsito) return;
+  fofiChiavi.forEach(k => fofiVerificate.delete(k));
+  fofiOraVerifica = '';
+  mostraRisultati(fofiEsito.conFofi);
+}
+
 function nuovaVerifica() {
   abbandonaAnalisi(); // anche per Clear: un'analisi in corso non deve ripresentare i dati
   document.getElementById('results-section').style.display = 'none';
@@ -2052,6 +2096,7 @@ function nuovaVerifica() {
   document.getElementById('fofi-live-farmaco').innerHTML='';
   document.getElementById('fofi-alert').classList.remove('show');
   fofiHits=[]; fofiTotale=0; fofiDatiFoto=[]; righeDaFoto = null; correzioneInCorso = false;
+  fofiChiavi = []; fofiVerificate = new Set(); fofiOraVerifica = ''; fofiEsito = null;
   // NON resettare statoRicetta ne' tipoSelezionato: in genere il farmacista
   // controlla piu' ricette consecutive nello stesso stato/tipo (batch).
   rimuoviImg({stopPropagation:()=>{}});

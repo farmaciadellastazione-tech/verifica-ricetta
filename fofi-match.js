@@ -126,6 +126,43 @@ function integraFOFI(risultato, { voci, totale }) {
   return r;
 }
 
+// ── Segnalazione verificata dal farmacista (22/12/2026) ─────────────────
+// Dopo aver controllato la circolare il farmacista conferma "non corrisponde".
+// La verifica vale solo per gli avvisi FOFI: toglie il controllo 🚨 e le azioni
+// che rimandano alla FOFI e riporta il verdetto a quello di prima di integraFOFI
+// (gli altri problemi restano). SOSPETTA_FALSA scende ad ATTENZIONE, mai a
+// VALIDA: Gemini puo' averla data anche per altri segni (timbri, firme).
+
+// Chiave stabile di una voce: numero di circolare, o Message-ID per le
+// segnalazioni senza numero (Federfarma, Ordine SP).
+function chiaveFofi(rec) {
+  if (rec.n != null) return 'n:' + rec.n;
+  return 'k:' + (rec.k || normalize(rec.tx || '').slice(0, 80));
+}
+
+// Vero se ci sono corrispondenze e sono tutte gia' verificate: una nuova
+// corrispondenza (es. dopo "Correggi e riverifica") riapre l'avviso.
+function tutteVerificate(chiavi, verificate) {
+  return (chiavi || []).length > 0 && chiavi.every(k => verificate.has(k));
+}
+
+function fofiVerificata(risultato, { verdettoPrima, riferimenti, ora }) {
+  const r = { ...risultato };
+  const senzaFofi = a => (a || []).filter(x => !/fofi/i.test(String(x)));
+  r.controlli = (r.controlli || []).map(c => c.stato === 'fofi'
+    ? { ...c, stato: 'ok', note: `Verificata dal farmacista: non corrisponde a ${riferimenti}${ora ? ` (ore ${ora})` : ''}` }
+    : c);
+  r.azioni_richieste = senzaFofi(r.azioni_richieste);
+  r.azioni_urgenti = senzaFofi(r.azioni_urgenti);
+  if (verdettoPrima === 'SOSPETTA_FALSA') {
+    r.verdetto = 'ATTENZIONE';
+    r.azioni_richieste = ['Era giudicata sospetta anche per la corrispondenza FOFI: controllare gli altri elementi segnalati (timbro, firma, dati)', ...r.azioni_richieste];
+  } else if (verdettoPrima) {
+    r.verdetto = verdettoPrima;
+  }
+  return r;
+}
+
 // Filtro della banca dati aperta dall'avviso FOFI: i testi della ricetta
 // (medico, farmaci) vanno nel # dell'indirizzo, che resta nel dispositivo e
 // non viene inviato al server. banca-dati.html li rilegge e rifà cercaVoci.
@@ -254,6 +291,6 @@ function problemiMetadati(rec) {
 
 // ── Export per browser + Node ────────────────────────────────────────────
 
-const _exports = { STOPWORDS_FOFI, normalize, tokenize, haystackTokens, scoreMatch, SOGLIA_FOFI, cercaVoci, integraFOFI, hashFiltroFOFI, leggiFiltroFOFI, calcolaScadenza, fofiRiferimento, dataDMY, chiaveData, ordinaRecenti, pulisciNome, problemiMetadati };
+const _exports = { STOPWORDS_FOFI, normalize, tokenize, haystackTokens, scoreMatch, SOGLIA_FOFI, cercaVoci, integraFOFI, chiaveFofi, tutteVerificate, fofiVerificata, hashFiltroFOFI, leggiFiltroFOFI, calcolaScadenza, fofiRiferimento, dataDMY, chiaveData, ordinaRecenti, pulisciNome, problemiMetadati };
 Object.assign(globalThis, _exports);
 if (typeof module !== 'undefined' && module.exports) module.exports = _exports;
