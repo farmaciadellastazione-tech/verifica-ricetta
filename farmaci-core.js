@@ -594,7 +594,7 @@ function farmaciAdempimenti(esito) {
     out.push(a('Verificare che il prescrittore sia lo specialista o il centro indicato sulla confezione.', F.art93));
   }
   if (esito.classe && esito.classe.codice === 'A') {
-    out.push(a('Su ricetta SSN: il codice fiscale del paziente è obbligatorio (su ricetta bianca bastano nome e cognome).', F.cfSsn, 'ssn'));
+    out.push(a('Su ricetta SSN: il codice fiscale del paziente è obbligatorio.', F.cfSsn, 'ssn'));
     if (esito.pt) out.push(a('Su ricetta SSN: verificare il piano terapeutico (prescrittore autorizzato e validità).', F.aifaPt, 'ssn'));
     if (esito.dpc) {
       let t = 'Su ricetta SSN: erogare in DPC (distribuzione per conto)';
