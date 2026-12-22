@@ -556,7 +556,7 @@
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 189;
+const APP_BUILD = 190;
 const APP_BUILD_DATE = '22/12/2026';
 
 let tipoSelezionato = 'bianca';
@@ -1293,7 +1293,8 @@ ADEMPIMENTI POST-SPEDIZIONE - REGOLA SPECIFICA (solo in modalita' POST):
 - Per timbro di spedizione, prezzo annotato, fustella SSN applicata, estremi documento del ritirante, l'immagine e' la prima fonte di verita' (sono elementi APPOSTI in farmacia, non prescritti dal medico).
 - TUTTAVIA, se in DATI INSERITI DAL FARMACISTA trovi una conferma visiva esplicita ("Timbro di spedizione (conferma visiva farmacista): PRESENTE sulla ricetta fisica" oppure "Prezzo annotato (conferma visiva farmacista): ANNOTATO sulla ricetta fisica"), QUELLA HA PRIORITA' sull'immagine. Il farmacista sta guardando fisicamente la ricetta e te lo conferma: fidati. Marca il controllo "ok" con nota tipo "confermato visivamente dal farmacista".
 - Se invece il farmacista NON ha compilato la conferma visiva e l'immagine non mostra chiaramente l'adempimento (es. foto tagliata, fuori inquadratura, sfocata), usa stato "attenzione" (NON "errore") con nota tipo "non verificabile dall'immagine: il farmacista confermi visivamente nel campo dedicato del form, oppure carichi una foto piu' dettagliata".
-- Se il farmacista dichiara "ASSENTE" o "NON annotato": stato "errore" e considera l'inadempienza nelle azioni richieste.`;
+- Se il farmacista dichiara "ASSENTE" o "NON annotato": stato "errore" e considera l'inadempienza nelle azioni richieste (eccezione: il prezzo, vedi PREZZO PRATICATO qui sotto).
+- PREZZO PRATICATO (regola generale, solo per le ricette GIA' SPEDITE: il prezzo si appone alla spedizione): l'obbligo di annotarlo (art. 37 R.D. 1706/1938) vale solo per le ricette di preparazioni galeniche (magistrali e officinali), come ha chiarito il Consiglio di Stato (sentenza 5574/2009). Per le specialita' medicinali e' buona pratica: se manca, anche quando il farmacista dichiara "NON annotato", usa stato "attenzione" con nota "prezzo non annotato: buona pratica, obbligatorio solo per le preparazioni galeniche", MAI "errore", e non considerarlo un'inadempienza grave: da solo non rende la ricetta NON_VALIDA. Per una preparazione galenica il prezzo mancante e' invece "errore".`;
 
   const modalitaIstruzioni = isPre
     ? `MODALITA': ${modalitaLabel}
@@ -1305,7 +1306,7 @@ POPOLAMENTO CAMPI:
 - "controlli": requisiti della ricetta (presenza firma, timbro, posologia, NRE, data, CF, ecc.). Stato "ok" se presente, "errore" se manca un requisito ESSENZIALE per legge, "attenzione" se dubbio/parziale, "info" per PROMEMORIA OPERATIVI (es. "Trattamento ricetta: trattenere in farmacia").
 - "azioni_richieste": elenco operativo di cose DA FARE prima di erogare. Esempi (applica solo se pertinenti a tipo + classe):
   * TUTTE: "Apporre timbro di spedizione con data odierna".
-  * Bianca privata (RR, RNR, stupefacenti su bianca): "Calcolare e annotare prezzo di vendita".
+  * Bianca privata (RR, RNR, stupefacenti su bianca): "Alla spedizione, annotare il prezzo praticato" (buona pratica per le specialita'; obbligatorio per le preparazioni galeniche, art. 37 R.D. 1706/1938).
   * SSN: "Applicare fustella nello spazio prestampato", "Annullare NRE sul SAR/portale regionale dopo consegna", "Verificare codice esenzione paziente".
   * RR (bianca ripetibile): "Timbrare con data odierna e restituire al paziente per erogazioni successive (entro 6 mesi)".
   * RNR standard (bianca non ripetibile): "Timbrare e TRATTENERE la ricetta in farmacia (conservazione 6 mesi)".
@@ -1338,8 +1339,8 @@ ASSUNTI FONDAMENTALI DELLA MODALITA' POST (non violarli):
 POPOLAMENTO CAMPI:
 - "controlli": OGNI adempimento post-spedizione previsto va elencato. Determina lo stato in questo ORDINE:
   1. Se il farmacista ha CONFERMATO VISIVAMENTE l'adempimento nel form (es. "Timbro di spedizione: PRESENTE", "Prezzo annotato: ANNOTATO") -> stato "ok", nota "confermato visivamente dal farmacista". Questa conferma e' priorit aria.
-  2. Se il farmacista ha dichiarato ASSENTE/NON annotato -> stato "errore" + azione richiesta.
-  3. Altrimenti guarda l'IMMAGINE: se l'adempimento e' visibile chiaramente -> "ok"; se l'immagine mostra chiaramente la sua assenza -> "errore".
+  2. Se il farmacista ha dichiarato ASSENTE/NON annotato -> stato "errore" + azione richiesta (salvo il prezzo su una specialita': vedi PREZZO PRATICATO, "attenzione").
+  3. Altrimenti guarda l'IMMAGINE: se l'adempimento e' visibile chiaramente -> "ok"; se l'immagine mostra chiaramente la sua assenza -> "errore" (salvo il prezzo su una specialita': vedi PREZZO PRATICATO, "attenzione").
   4. Se l'adempimento non e' verificabile dall'immagine (foto sfocata/tagliata/fuori inquadratura) e il farmacista non ha confermato -> "attenzione" con nota "non verificabile dall'immagine: confermare nel campo dedicato del form o caricare foto piu' dettagliata". NON usare "errore" in questo caso.
   5. "info" SOLO per note di contesto, NON per adempimenti mancanti.
 - "azioni_richieste": azioni CORRETTIVE per le inadempienze EFFETTIVAMENTE rilevate. Esempi:
@@ -1350,6 +1351,7 @@ POPOLAMENTO CAMPI:
 - "azioni_urgenti": inadempienze a rischio sanzione NAS/ASL (es. mancato registro stupefacenti per Sez. A/B/C — morfina/fentanil fiale e metilfenidato orale Ritalin/Medikinet/Concerta (A), sodio oxibato/GHB Alcover (B), fenobarbital/Gardenale/Luminale (C) — NON per Sez. D/E come tramadolo/Oxycontin/Depalgos/Tachidol; ricetta benzo o sez. C/D restituita al paziente quando invece andava trattenuta).
 
 ADEMPIMENTI POST-SPEDIZIONE DA VERIFICARE (applica solo i pertinenti a tipo + classe; verifica dall'IMMAGINE):
+(Dove qui sotto si dice "prezzo" per una ricetta di medicinali per uso umano vale la regola PREZZO PRATICATO: su una specialita' il prezzo mancante e' "attenzione", mai "errore"; e' "errore" solo per le preparazioni galeniche.)
 * TUTTE: timbro di spedizione con data leggibile sull'immagine.
 * SSN: fustella applicata visibile sull'immagine, NRE annullato sul SAR (non verificabile da immagine -> "attenzione" + nota).
 * Bianca RR standard: timbro spedizione con data sull'immagine, prezzo annotato sull'immagine (ricetta restituita al paziente, OK — la trattenuta NON e' richiesta per RR).
