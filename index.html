@@ -1287,10 +1287,10 @@ function buildPrompt() {
 
 PRIORITA' DEI DATI (regola GENERALE, valida sia in PRE che in POST):
 - I CAMPI ANAGRAFICI E PRESCRITTIVI compilati dal farmacista nel form (Medico, Farmaco, Data prescrizione, Scadenza, Posologia, NRE, N° ricettario) sono AUTORITARI. Il farmacista ha letto la ricetta a mano e ha trascritto il valore corretto.
-- Nome paziente e CF paziente nel form sono select "Presente/Assente/Illeggibile" (conferma visiva farmacista): se "PRESENTE sulla ricetta" -> marca i controlli Paziente/CF come "ok" senza pretendere di leggere il valore dall'immagine. Se "ASSENTE" -> "errore". Se "ILLEGGIBILE" -> "attenzione". Se vuoti (farmacista non ha selezionato), prova a leggere dall'immagine.
+- Nome paziente e CF paziente nel form sono select "Presente/Assente/Illeggibile" (conferma visiva farmacista): se "PRESENTE sulla ricetta" -> marca i controlli Paziente/CF come "ok" senza pretendere di leggere il valore dall'immagine. Se "ASSENTE" -> "errore" (eccezione: il CF su ricetta bianca quando ci sono nome e cognome, vedi la regola PAZIENTE qui sotto). Se "ILLEGGIBILE" -> "attenzione". Se vuoti (farmacista non ha selezionato), prova a leggere dall'immagine.
 - Le righe etichettate "(conferma visiva farmacista in modalita' correzione)" sono AUTORITARIE allo stesso modo: il farmacista sta riguardando fisicamente la ricetta e ti sta dicendo se quel campo e' PRESENTE / ASSENTE / ILLEGGIBILE. Trattale cosi':
   * "PRESENTE sulla ricetta fisica" -> marca il controllo corrispondente "ok" (es. "Medico prescrittore: ok, presente sulla ricetta - conferma visiva"). NON segnalare errore anche se non riesci a leggerlo dall'immagine.
-  * "ASSENTE" -> stato "errore" con nota "campo dichiarato assente dal farmacista".
+  * "ASSENTE" -> stato "errore" con nota "campo dichiarato assente dal farmacista" (eccezione: il CF su ricetta bianca quando ci sono nome e cognome, vedi la regola PAZIENTE qui sotto).
   * "ILLEGGIBILE sull'immagine" -> stato "attenzione" con richiesta di trascrizione manuale o foto piu' nitida.
   * Se per lo stesso campo c'e' SIA un valore testuale digitato SIA una conferma visiva: testo digitato ha priorita' (il farmacista ha gia' trascritto).
 - L'OCR sull'immagine puo' confondere caratteri visivamente simili: "/" con "1", "0" con "O", "l" con "1", "5" con "S", "8" con "B". NON segnalare come errore una discrepanza tra il valore del form e quello che TU leggi sull'immagine per questi campi: usa il valore del form, ignora la lettura OCR.

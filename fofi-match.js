@@ -42,12 +42,24 @@ const STOPWORDS_FOFI = new Set([
   'estremi','seguenti','seguente','presente','assente','leggibile','illeggibile'
 ]);
 
-// Nome del farmaco letto da Gemini sulla foto: il testo prima del primo numero
-// ("Brufecod 1 scatola identificato correttamente." -> "Brufecod"). Dosaggi,
-// quantita' e commenti non servono al confronto FOFI e possono creare falsi
-// allarmi su parole comuni.
+// Nome del farmaco letto da Gemini sulla foto, per il confronto FOFI: dosaggi,
+// quantita' e commenti non servono e possono creare falsi allarmi su parole
+// comuni ("Brufecod 1 scatola identificato correttamente." -> "Brufecod").
+// Prima del primo numero si tiene tutto; dopo, solo le parole con l'iniziale
+// maiuscola, cioe' i marchi ("Ossicodone 10 mg (Oxycontin)" -> "Ossicodone
+// Oxycontin"; "1 scatola di Brufecod" -> "Brufecod"). Se non resta niente, il
+// testo intero: meglio un falso allarme che un farmaco perso.
 function nomeFarmacoLetto(s) {
-  return String(s || '').split(/\d/)[0].replace(/[\s.,;:(\-]+$/, '').trim();
+  const testo = String(s || '').replace(/\s+/g, ' ').trim();
+  const parole = testo.split(' ').filter(Boolean);
+  const pulisci = t => t.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+  let i = parole.findIndex(t => /\d/.test(t));
+  if (i < 0) i = parole.length;
+  const prima = parole.slice(0, i).map(pulisci).filter(t => t.length >= 2);
+  const dopo = parole.slice(i).filter(t => !/\d/.test(t)).map(pulisci)
+    .filter(t => t.length >= 3 && /^\p{Lu}/u.test(t));
+  const nome = [...prima, ...dopo].join(' ');
+  return nome || testo;
 }
 
 // ── Normalizzazione e tokenizzazione ─────────────────────────────────────

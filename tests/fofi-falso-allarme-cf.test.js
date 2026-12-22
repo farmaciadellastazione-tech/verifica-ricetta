@@ -62,3 +62,34 @@ describe('prompt — paziente: nome e cognome oppure codice fiscale', () => {
     expect(regola).toMatch(/ricalco[^.]*cognome e nome/);
   });
 });
+
+// Revisione 22/12/2026: tagliare al primo numero perdeva nomi e marchi veri.
+describe('revisione: nomeFarmacoLetto non perde il farmaco', () => {
+  it('quantità prima del nome', () => {
+    expect(nomeFarmacoLetto('1 scatola di Brufecod')).toBe('Brufecod');
+    expect(nomeFarmacoLetto('2x Tavor 2,5mg')).toBe('Tavor');
+    expect(nomeFarmacoLetto('N. 2 Rivotril')).toBe('Rivotril');
+  });
+  it('marchio dopo il dosaggio', () => {
+    expect(nomeFarmacoLetto('Ossicodone 10 mg (Oxycontin)')).toBe('Ossicodone Oxycontin');
+    expect(nomeFarmacoLetto('Paracetamolo/codeina 500/30 mg Brufecod')).toBe('Paracetamolo/codeina Brufecod');
+  });
+  it('se non resta niente, il testo intero', () => {
+    expect(nomeFarmacoLetto('100 mg')).toBe('100 mg');
+  });
+  it('il marchio dopo il dosaggio aggancia la circolare che lo cita', () => {
+    const rec = DB.find(r => (r.f || []).some(f => /^[A-Za-z]{5,}$/.test(f)));
+    const marchio = rec.f.find(f => /^[A-Za-z]{5,}$/.test(f));
+    const nome = nomeFarmacoLetto(`Principio 10 mg (${marchio[0].toUpperCase()}${marchio.slice(1).toLowerCase()})`);
+    expect(cercaVoci([nome], DB, Infinity).voci.map(v => v.rec)).toContain(rec);
+  });
+});
+
+describe('revisione: le regole su "ASSENTE" non contraddicono quella del paziente', () => {
+  it('le due righe "ASSENTE -> errore" fanno eccezione per il CF su ricetta bianca', () => {
+    const riga1 = (html.match(/- Nome paziente e CF paziente nel form sono select[^\n]*/) || [''])[0];
+    const riga2 = (html.match(/  \* "ASSENTE" -> stato "errore" con nota "campo dichiarato assente dal farmacista"[^\n]*/) || [''])[0];
+    expect(riga1).toMatch(/eccezione: il CF su ricetta bianca[^)]*vedi la regola PAZIENTE/);
+    expect(riga2).toMatch(/eccezione: il CF su ricetta bianca[^)]*vedi la regola PAZIENTE/);
+  });
+});
