@@ -486,6 +486,8 @@ const _FAR_FONTI = {
   dpc: 'elenco DPC della Regione',
   // Guida pratica per il farmacista (FOFI, 2010): elementi obbligatori della ricetta
   regolaritaRR: 'art. 88 D.Lgs. 219/2006; Guida pratica per il farmacista FOFI',
+  // ricetta SSN: codice fiscale dell'assistito (Sistema Tessera Sanitaria)
+  cfSsn: 'art. 50 DL 269/2003 (Sistema Tessera Sanitaria)',
   regolaritaRNR: 'art. 89 D.Lgs. 219/2006; Guida pratica per il farmacista FOFI',
   // Il Consiglio di Stato ha limitato l'obbligo dell'art. 37 alle galeniche
   prezzo: 'buona pratica per le specialità: obbligatorio solo sulle ricette di preparazioni galeniche (art. 37 R.D. 1706/1938; Cons. Stato sent. 5574/2009)',
@@ -512,7 +514,8 @@ function _farAdempimentiStupefacente(s) {
   const frazionata = a('Consegna ridotta o frazionata (su richiesta del cliente): annotare sulla ricetta le confezioni consegnate e, se la consegna è ridotta, avvisare il medico.', F.art45c10bis);
   const dem = a('Ricetta bianca dematerializzata (ammessa per le sez. B–E dal 23/11/2026): conservazione e annotazioni sul Sistema TS, tramite il gestionale.', F.demStupe, 'nota');
   if (s.sezione === 'A') return [
-    a('Controllare la ricetta a ricalco: un solo medicinale e al massimo 30 giorni di terapia (allegato III-bis: fino a 2 medicinali o 2 dosaggi).', F.ricalco),
+    // CF solo se mutuabile (scelta dell'utente del 22/12/2026)
+    a('Controllare la ricetta a ricalco: cognome e nome del paziente (il codice fiscale solo se la ricetta è a carico del SSN), un solo medicinale e al massimo 30 giorni di terapia (allegato III-bis: fino a 2 medicinali o 2 dosaggi).', F.ricalco),
     a('Chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento.', F.documentoRicalco),
     dataTimbro(F.art45c3),
     a('Scaricare la confezione sul registro di entrata e uscita stupefacenti.', F.art60),
@@ -591,6 +594,7 @@ function farmaciAdempimenti(esito) {
     out.push(a('Verificare che il prescrittore sia lo specialista o il centro indicato sulla confezione.', F.art93));
   }
   if (esito.classe && esito.classe.codice === 'A') {
+    out.push(a('Su ricetta SSN: il codice fiscale del paziente è obbligatorio.', F.cfSsn, 'ssn'));
     if (esito.pt) out.push(a('Su ricetta SSN: verificare il piano terapeutico (prescrittore autorizzato e validità).', F.aifaPt, 'ssn'));
     if (esito.dpc) {
       let t = 'Su ricetta SSN: erogare in DPC (distribuzione per conto)';
