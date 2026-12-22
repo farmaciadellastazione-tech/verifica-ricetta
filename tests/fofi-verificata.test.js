@@ -90,3 +90,12 @@ describe('index.html: pulsante e stato della verifica', () => {
     expect(corpo('nuovaVerifica')).toMatch(/fofiVerificate = new Set\(\)/);
   });
 });
+
+// Prova nel browser 22/12/2026: tornando al modulo l'avviso rosso restava quello
+// disegnato prima della verifica (senza "Già verificate").
+describe('avviso del modulo aggiornato dopo verifica e annullamento', () => {
+  it('verificaFofi e annullaVerificaFofi ridisegnano l\'avviso (cercaFOFI)', () => {
+    expect(corpo('verificaFofi')).toMatch(/cercaFOFI\(\)/);
+    expect(corpo('annullaVerificaFofi')).toMatch(/cercaFOFI\(\)/);
+  });
+});

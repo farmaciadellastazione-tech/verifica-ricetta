@@ -2067,6 +2067,7 @@ function verificaFofi() {
   if (!fofiEsito) return;
   fofiChiavi.forEach(k => fofiVerificate.add(k));
   fofiOraVerifica = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  cercaFOFI(); // ridisegna l'avviso del modulo ("Già verificate")
   mostraRisultati(fofiVerificata(fofiEsito.conFofi, opzioniVerificaFofi()));
   // stessa regola di fine analisi: con esito positivo la foto si libera
   if (fotoDaLiberare(ultimoRisultato && ultimoRisultato.verdetto)) rimuoviImg();
@@ -2076,6 +2077,7 @@ function annullaVerificaFofi() {
   if (!fofiEsito) return;
   fofiChiavi.forEach(k => fofiVerificate.delete(k));
   fofiOraVerifica = '';
+  cercaFOFI();
   mostraRisultati(fofiEsito.conFofi);
 }
 
