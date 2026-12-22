@@ -35,8 +35,20 @@ const STOPWORDS_FOFI = new Set([
   'nato','nata','anni','anno','servizio','reparto','unita','operativa','operativo',
   'farmaco','farmaci','specialita','medicinale','medicinali','nome','cognome',
   'paziente','intestata','intestato','firmata','firmato','timbrata','timbrato',
-  'centro','sede','dipartimento','direzione','sanitaria','sanitario'
+  'centro','sede','dipartimento','direzione','sanitaria','sanitario',
+  // parole dei commenti di Gemini e del testo delle circolari (22/12/2026: "Brufecod
+  // 1 scatola identificato correttamente" agganciava la 16151 su "identificato")
+  'identificato','identificata','identificati','identificate','correttamente',
+  'estremi','seguenti','seguente','presente','assente','leggibile','illeggibile'
 ]);
+
+// Nome del farmaco letto da Gemini sulla foto: il testo prima del primo numero
+// ("Brufecod 1 scatola identificato correttamente." -> "Brufecod"). Dosaggi,
+// quantita' e commenti non servono al confronto FOFI e possono creare falsi
+// allarmi su parole comuni.
+function nomeFarmacoLetto(s) {
+  return String(s || '').split(/\d/)[0].replace(/[\s.,;:(\-]+$/, '').trim();
+}
 
 // ── Normalizzazione e tokenizzazione ─────────────────────────────────────
 
@@ -296,6 +308,6 @@ function problemiMetadati(rec) {
 
 // ── Export per browser + Node ────────────────────────────────────────────
 
-const _exports = { STOPWORDS_FOFI, normalize, tokenize, haystackTokens, scoreMatch, SOGLIA_FOFI, cercaVoci, integraFOFI, chiaveFofi, tutteVerificate, fofiVerificata, hashFiltroFOFI, leggiFiltroFOFI, calcolaScadenza, fofiRiferimento, dataDMY, chiaveData, ordinaRecenti, pulisciNome, problemiMetadati };
+const _exports = { STOPWORDS_FOFI, normalize, tokenize, haystackTokens, scoreMatch, SOGLIA_FOFI, cercaVoci, nomeFarmacoLetto, integraFOFI, chiaveFofi, tutteVerificate, fofiVerificata, hashFiltroFOFI, leggiFiltroFOFI, calcolaScadenza, fofiRiferimento, dataDMY, chiaveData, ordinaRecenti, pulisciNome, problemiMetadati };
 Object.assign(globalThis, _exports);
 if (typeof module !== 'undefined' && module.exports) module.exports = _exports;
