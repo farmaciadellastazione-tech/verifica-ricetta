@@ -30,7 +30,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FILE_REGOLE = resolve(ROOT, 'regole-prescrizione.js');
 const FILE_REPORT = resolve(ROOT, '.regole-report.json');
 const {
-  trattamentoCircolare, oggettoElencoFofi, trattamentoMail, validaRegola, avvisiRegola, promptEstrazione, parseRispostaEstrazione, rispostaLeggibile, diagnosiChiave, erroreGemini, esitoCorsa,
+  trattamentoCircolare, oggettoElencoFofi, trattamentoMail, numeriPerGemini, validaRegola, avvisiRegola, promptEstrazione, parseRispostaEstrazione, rispostaLeggibile, diagnosiChiave, erroreGemini, esitoCorsa,
   regoleToDbFile, regolaDuplicata, regoleNuove, reportPR,
 } = require(resolve(ROOT, 'regole-core.js'));
 const { dataDMY } = require(resolve(ROOT, 'fofi-match.js'));
@@ -58,9 +58,13 @@ export function corpoUtile(text) {
 // PDF linkati (rufblob) nel corpo della mail: l'Ordine non li allega (17/12/2026,
 // "Trasmissione Circolari REGIONE LIGURIA"). Un link non scaricabile si salta
 // con un avviso: non deve bloccare la lettura del resto della mail.
-export async function allegatiDaLink(html, tmp, scarica = fetch) {
+// numeri: per le mail-elenco dell'Ordine solo i PDF delle circolari pertinenti
+// (numero nel testo del link, "16213.pdf"); null = tutti. Un link senza numero
+// si scarica comunque: nel dubbio meglio leggerlo.
+export async function allegatiDaLink(html, tmp, scarica = fetch, numeri = null) {
   const letti = [];
-  for (const { url } of extractPdfLinks(html || '')) {
+  for (const { url, n } of extractPdfLinks(html || '')) {
+    if (!numeroAmmesso(n, numeri)) continue;
     try {
       const r = await scarica(url);
       if (!r.ok) { console.warn(`[Regole] PDF non scaricabile (${r.status}): ${url}`); continue; }
@@ -70,6 +74,25 @@ export async function allegatiDaLink(html, tmp, scarica = fetch) {
     }
   }
   return letti;
+}
+
+function numeroAmmesso(nomeONumero, numeri) {
+  if (!numeri) return true;
+  const m = String(nomeONumero ?? '').match(/\b(1\d{4})\b/);
+  return !m || numeri.includes(parseInt(m[1], 10));
+}
+
+// Cosa fare di una mail, dall'oggetto. Le mail-elenco dell'Ordine ("Circolari
+// FOFI nr. 16211-16212-…") si decidono sui titoli nel corpo, anche quando
+// l'oggetto e' gia' pertinente: un titolo sugli stupefacenti non deve perdersi
+// (22/12/2026, 16214 saltata). null = corpo non scaricabile, si riprova dopo.
+export async function decidiMail(subject, scarica) {
+  if (!oggettoElencoFofi(subject)) {
+    return { tratt: { ...trattamentoCircolare(subject), titoliAvviso: [] }, parsed: null, numeri: null };
+  }
+  const parsed = await scarica();
+  if (!parsed) return null;
+  return { tratt: trattamentoMail(subject, parsed.text), parsed, numeri: numeriPerGemini(subject, parsed.text) };
 }
 
 async function chiamaGemini(prompt, apiKey) {
@@ -207,15 +230,10 @@ async function aggiorna(giorni) {
         const subject = (env?.envelope?.subject || '').trim();
         const msgId = env?.envelope?.messageId || '';
         if (!msgId || esaminate.has(msgId)) continue;
-        let tratt = { ...trattamentoCircolare(subject), titoliAvviso: [] };
-        let parsed = null;
-        if (!(tratt.gemini || tratt.avviso) && oggettoElencoFofi(subject)) {
-          // "Circolari FOFI nr. 16211-16212-…": l'oggetto ha solo i numeri, si
-          // decide sui titoli elencati nel corpo (22/12/2026, 16214 saltata)
-          parsed = await scaricaMail(client, uid);
-          if (!parsed) continue;
-          tratt = trattamentoMail(subject, parsed.text);
-        }
+        const decisa = await decidiMail(subject, () => scaricaMail(client, uid));
+        if (!decisa) continue;
+        const { tratt, numeri } = decisa;
+        let { parsed } = decisa;
         if (!(tratt.gemini || tratt.avviso)) continue;
         if (tratt.avviso) {
           // stupefacenti: la circolare la legge il revisore (cambia le regole di base del prompt)
@@ -227,9 +245,9 @@ async function aggiorna(giorni) {
 
         parsed = parsed || await scaricaMail(client, uid);
         if (!parsed) continue;
-        const allegati = (parsed.attachments || []).filter(a => /\.(pdf|docx)$/i.test(a.filename || ''));
+        const allegati = (parsed.attachments || []).filter(a => /\.(pdf|docx)$/i.test(a.filename || '') && numeroAmmesso(a.filename, numeri));
         const letti = allegati.map(a => allegatoToText(a.content, a.filename, tmp))
-          .concat(await allegatiDaLink(parsed.html || parsed.textAsHtml || '', tmp));
+          .concat(await allegatiDaLink(parsed.html || parsed.textAsHtml || '', tmp, fetch, numeri));
         const testoAllegati = letti.map(l => [l.testo, l.ocr].filter(Boolean).join('\n')).join('\f').trim();
         const testo = [corpoUtile(parsed.text), testoAllegati].filter(Boolean).join('\n\n').slice(0, MAX_CARATTERI_TESTO);
         if (testo.replace(/\s+/g, ' ').length < MIN_CARATTERI_TESTO) {

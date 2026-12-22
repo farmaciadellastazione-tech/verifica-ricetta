@@ -77,3 +77,50 @@ describe('trattamentoMail — oggetto generico giudicato sui titoli del corpo', 
       .toEqual({ gemini: false, avviso: false, titoliAvviso: [] });
   });
 });
+
+// Dalla revisione del codice (22/12/2026)
+import { numeriPerGemini } from '../regole-core.js';
+
+describe('titoliElencoFofi — titoli che vanno a capo o con parole in grassetto', () => {
+  it('un titolo spezzato su due righe resta intero (la parola che conta è nella seconda)', () => {
+    const corpo = 'per opportuna conoscenza :\n\n16214 : Ministero della Salute: prescrizione di medicinali contenenti\nsostanze stupefacenti o psicotrope con ricetta dematerializzata\n16215 : Revoca AIC medicinali\n\nCordiali saluti.';
+    expect(titoliElencoFofi(corpo)).toEqual([
+      '16214 : Ministero della Salute: prescrizione di medicinali contenenti sostanze stupefacenti o psicotrope con ricetta dematerializzata',
+      '16215 : Revoca AIC medicinali',
+    ]);
+    expect(trattamentoMail('Circolari FOFI nr. 16214-16215', corpo).avviso).toBe(true);
+  });
+
+  it('una parola in grassetto (*…*) dentro il titolo non lo tronca', () => {
+    const corpo = '* *16220 : Ministero della Salute: medicinali *stupefacenti* su ricetta dematerializzata** *16221 : Corso ECM* Cordiali saluti.';
+    expect(titoliElencoFofi(corpo)).toEqual([
+      '16220 : Ministero della Salute: medicinali stupefacenti su ricetta dematerializzata',
+      '16221 : Corso ECM',
+    ]);
+  });
+
+  it('dopo l\'ultimo titolo un paragrafo nuovo non entra nel titolo', () => {
+    const corpo = '16193 : Revoca AIC medicinali\n\nAllegati\n16193.pdf';
+    expect(titoliElencoFofi(corpo)).toEqual(['16193 : Revoca AIC medicinali']);
+  });
+});
+
+describe('trattamentoMail — oggetto-elenco già pertinente', () => {
+  it('l\'avviso stupefacenti del corpo non si perde se l\'oggetto è già pertinente', () => {
+    const corpo = '16230 : AIFA Nota 13 aggiornamento\n16231 : Ministero della Salute: medicinali stupefacenti su ricetta dematerializzata\n\nCordiali saluti.';
+    const t = trattamentoMail('Circolari FOFI nr. 16230-16231 Nota AIFA 13', corpo);
+    expect(t.gemini).toBe(true);
+    expect(t.avviso).toBe(true);
+  });
+});
+
+describe('numeriPerGemini — solo le circolari pertinenti dell\'elenco vanno a Gemini', () => {
+  it('22/12/2026: solo la 16213 (AIFA Mounjaro)', () => {
+    expect(numeriPerGemini('Circolari FOFI nr. 16211-16212-16213-16214', CORPO_22_12)).toEqual([16213]);
+  });
+
+  it('oggetto già pertinente o mail non-elenco: nessun filtro (null = tutti i PDF)', () => {
+    expect(numeriPerGemini('Circolari FOFI nr. 16230-16231 Nota AIFA 13', CORPO_22_12)).toBeNull();
+    expect(numeriPerGemini('241 -AIFA-DETERMINAZIONI. AGGIORNAMENTO NOTA AIFA 31.', CORPO_22_12)).toBeNull();
+  });
+});
