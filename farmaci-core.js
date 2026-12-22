@@ -484,7 +484,25 @@ const _FAR_FONTI = {
   demStupe: 'circ. Federfarma 245 e 249/2026',
   aifaPt: 'AIFA: piano terapeutico previsto per la confezione',
   dpc: 'elenco DPC della Regione',
+  // Guida pratica per il farmacista (FOFI, 2010): elementi obbligatori della ricetta
+  regolaritaRR: 'art. 88 D.Lgs. 219/2006; Guida pratica per il farmacista FOFI',
+  regolaritaRNR: 'art. 89 D.Lgs. 219/2006; Guida pratica per il farmacista FOFI',
+  // Il Consiglio di Stato ha limitato l'obbligo dell'art. 37 alle galeniche
+  prezzo: 'buona pratica per le specialità: obbligatorio solo sulle ricette di preparazioni galeniche (art. 37 R.D. 1706/1938; Cons. Stato sent. 5574/2009)',
 };
+
+// Primo adempimento: la regolarità formale della ricetta (22/12/2026). Ripetibile
+// (anche sez. E): data e firma; non ripetibile (anche sez. B, C, D): anche paziente
+// e medico. La sez. A ha il suo controllo della ricetta a ricalco.
+function _farRegolarita(codici, s) {
+  if (s && s.sezione === 'A') return null;
+  const nonRipetibile = s && s.sezione ? s.sezione !== 'E'
+    : codici.some(c => c === 'RNR' || c === 'RNRL' || c === 'RMR');
+  const dem = ' Sul promemoria dematerializzato la firma è sostituita dal codice fiscale del medico e dal codice di autenticazione.';
+  return nonRipetibile
+    ? { testo: 'Controllare la regolarità della ricetta: nome e cognome o codice fiscale del paziente (le sole iniziali se serve riservatezza), medico prescrittore chiaramente indicato, data di redazione e firma del medico.' + dem, fonte: _FAR_FONTI.regolaritaRNR, tipo: 'obbligo' }
+    : { testo: 'Controllare la regolarità della ricetta: data di redazione (da cui decorre la validità) e firma del medico.' + dem, fonte: _FAR_FONTI.regolaritaRR, tipo: 'obbligo' };
+}
 
 function _farAdempimentiStupefacente(s) {
   const F = _FAR_FONTI;
@@ -547,9 +565,12 @@ function farmaciAdempimenti(esito) {
   }
   const out = [];
   const s = esito.stupefacente;
+  const regolarita = _farRegolarita(codici, s);
+  if (regolarita) out.push(regolarita);
+  const prezzo = a('Alla spedizione, annotare sulla ricetta il prezzo praticato.', F.prezzo, 'buona-pratica');
   const perSezione = s && s.sezione ? _farAdempimentiStupefacente(s) : null;
   if (perSezione) {
-    out.push(...perSezione);
+    out.push(...perSezione, prezzo);
   } else {
     if (s) out.push(a('Medicinale stupefacente: verificare nella Tabella dei medicinali (DPR 309/90) la sezione, da cui dipendono registro, documento di chi ritira e conservazione.', 'DPR 309/90'));
     if (codici.includes('RNR') || codici.includes('RNRL') || codici.includes('RMR')) {
@@ -561,6 +582,7 @@ function farmaciAdempimenti(esito) {
       out.push(a('La ricetta resta al paziente (la legge non ne prevede il ritiro).', F.art88, 'nota'));
     }
     out.push(a('Annotare la data di spedizione e apporre il timbro della farmacia.', F.buonaPratica, 'buona-pratica'));
+    out.push(prezzo);
     out.push(a('Ricetta dematerializzata (NRE o NRBE): conservazione e annotazioni sul Sistema TS, tramite il gestionale.', F.dem, 'nota'));
   }
   if (codici.includes('RRL') || codici.includes('RNRL')) {
