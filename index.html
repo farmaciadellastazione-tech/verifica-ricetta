@@ -556,7 +556,7 @@
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 188;
+const APP_BUILD = 189;
 const APP_BUILD_DATE = '22/12/2026';
 
 let tipoSelezionato = 'bianca';
@@ -1566,7 +1566,7 @@ async function analizza() {
     // Confronto FOFI anche su medico e farmaci letti dalla foto (prima girava
     // solo sui campi digitati: con la sola foto non veniva fatto). cercaFOFI
     // aggiorna il banner rosso; integraFOFI scrive il controllo "Verifica FOFI".
-    // Vale solo per le analisi con foto: "Correggi e riverifica" (senza foto)
+    // Vale solo per le analisi con foto: una correzione senza foto (foto rimossa)
     // non deve cancellare quanto letto dall'analisi precedente.
     if (images.length) {
       const str = v => (typeof v === 'string' ? v : '');
@@ -1581,11 +1581,12 @@ async function analizza() {
     result = { ...result, ...datiRighe };
     correzioneInCorso = false; // azzerato a fine analisi riuscita e anche in caso di errore (vedi catch)
     mostraRisultati(result);
-    // Le foto non servono piu' una volta ottenuto l'esito: liberale subito
-    // dalla memoria (su iOS l'accumulo di immagini blocca la PWA). "Correggi e
-    // riverifica" rianalizza sui dati del form. Solo su successo: in caso di
-    // errore le foto restano per poter riprovare.
-    rimuoviImg();
+    // Con esito positivo la foto non serve piu': liberala subito dalla memoria
+    // (su iOS l'accumulo di immagini blocca la PWA). Con problemi resta, cosi'
+    // "Correggi e riverifica" la rimanda insieme alle correzioni del modulo
+    // (build 189). Si libera comunque con Nuova verifica, Clear o "Rimuovi foto".
+    // In caso di errore le foto restano per poter riprovare.
+    if (fotoDaLiberare(ultimoRisultato && ultimoRisultato.verdetto)) rimuoviImg();
   } catch(err) {
     if (mia !== analisiCorrente) return; // analisi abbandonata: l'errore non interessa piu'
     correzioneInCorso = false; // analisi fallita: la correzione si chiude
@@ -1791,8 +1792,15 @@ function visibilitaCondizionale(id) {
   return '';
 }
 
+// Verdetto finale (dopo i controlli del sistema) → la foto si puo' cancellare?
+// Solo con esito positivo: con problemi serve per un nuovo controllo.
+function fotoDaLiberare(verdetto) {
+  return verdetto === 'VALIDA' || verdetto === 'NON_NECESSARIA';
+}
+
 // Torna al form mantenendo tutti i dati e l'immagine caricata: serve per correggere
-// un campo letto male dall'OCR e rilanciare l'analisi senza ricaricare la foto.
+// un campo letto male dall'OCR e rilanciare l'analisi senza ricaricare la foto
+// (con esito non positivo la foto resta: vedi fotoDaLiberare).
 // Se l'ultimo risultato ha controlli non conformi, nasconde i campi conformi e
 // mostra solo quelli da correggere (+ pulsante per espandere il form completo).
 function correggiERiverifica() {
