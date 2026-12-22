@@ -217,7 +217,7 @@
     html.testo-1, html.testo-2 { zoom: 1; }   /* in stampa usa i pt espliciti, niente zoom */
     body { background: #fff; padding: 0; color: #000; font-size: 11pt; }
     .container { max-width: none; margin: 0; padding: 0; }
-    .page-header, #api-config, #form-section, .install-btn, .footer,
+    .page-header, #api-config, #form-section, #menu-section, #btn-menu, .install-btn, .footer,
     .fofi-alert, .db-badge, .print-hide, .bd-overlay, .fofi-link { display: none !important; }
     .print-only { display: block !important; }
     .results-card { border: 1.5px solid #000; border-radius: 0; box-shadow: none; margin: 0; page-break-inside: avoid; }
@@ -591,6 +591,7 @@ function descriviTempi(ms, modello, usage) {
   }
   return pezzi.join(' · ');
 }
+let analisiCorrente = 0;      // numero dell'ultima analisi avviata (vedi abbandonaAnalisi)
 let ultimoRisultato = null;   // usato da correggiERiverifica per limitare i campi a quelli non conformi
 
 document.getElementById('app-version').textContent = `Build ${APP_BUILD} · ${APP_BUILD_DATE}`;
@@ -1478,6 +1479,9 @@ async function analizza() {
   if (!images.length && !farmaco) { mostraErrore('Carica almeno una foto oppure inserisci almeno il farmaco.'); return; }
 
   const btn = document.getElementById('btn-analizza');
+  // Numero di questa analisi: se nel frattempo si torna al menu, si fa Clear o
+  // Nuova verifica (abbandonaAnalisi), la risposta di Gemini viene scartata.
+  const mia = ++analisiCorrente;
   document.getElementById('error-msg').style.display = 'none';
   btn.disabled = true;
   btn.textContent = '⏳ Analisi in corso...';
@@ -1533,6 +1537,7 @@ async function analizza() {
       console.info(`[Verifica] Servito da modello fallback: ${modelloUsato}`);
     }
     const data = await res.json();
+    if (mia !== analisiCorrente) return; // analisi abbandonata: niente risultati sopra il menu
     // Durata dall'invio alla risposta (compresi eventuali tentativi di fallback)
     ultimiTempi = descriviTempi(performance.now() - t0, modelloUsato, data.usageMetadata);
     console.info(`[Verifica] ${ultimiTempi}`);
@@ -1576,6 +1581,7 @@ async function analizza() {
     // errore le foto restano per poter riprovare.
     rimuoviImg();
   } catch(err) {
+    if (mia !== analisiCorrente) return; // analisi abbandonata: l'errore non interessa piu'
     correzioneInCorso = false; // analisi fallita: la correzione si chiude
     // Un nuovo tentativo senza foto perde le righe (esito "da verificare") ma non
     // rischia di applicarle a un'altra ricetta inserita a mano.
@@ -1600,9 +1606,11 @@ async function analizza() {
     }
     mostraErrore(msg);
   } finally {
-    btn.disabled = false;
-    aggiornaTestoBottone();
-    document.getElementById('loading-bar').classList.remove('active');
+    if (mia === analisiCorrente) { // altrimenti ci ha gia' pensato abbandonaAnalisi
+      btn.disabled = false;
+      aggiornaTestoBottone();
+      document.getElementById('loading-bar').classList.remove('active');
+    }
   }
 }
 
@@ -1955,20 +1963,33 @@ function mostraVista() {
   document.getElementById('menu-section').style.display = menu ? '' : 'none';
   document.getElementById('btn-menu').style.display = menu ? 'none' : '';
   if (menu) {
+    // Un'analisi ancora in corso si abbandona: la risposta non deve comparire
+    // sopra il menu ne' prendere lo stato scelto dopo (gia' spedita/da spedire).
+    abbandonaAnalisi();
     document.getElementById('form-section').style.display = 'none';
     document.getElementById('results-section').style.display = 'none';
   } else {
     document.getElementById('menu-esito').hidden = true;
-    // Una verifica gia' conclusa non si riapre dal menu: si riparte da zero.
-    // Senza risultati i campi restano (es. "☰ Menu" premuto per sbaglio).
-    if (ultimoRisultato || document.getElementById('results-section').innerHTML) nuovaVerifica();
+    // Una verifica gia' conclusa (risultati presenti) non si riapre dal menu:
+    // si riparte da zero. Senza risultati i campi restano ("☰ Menu" premuto per
+    // sbaglio, oppure in "Correggi e riverifica" con foto e correzioni).
+    if (document.getElementById('results-section').innerHTML) nuovaVerifica();
     document.getElementById('results-section').style.display = 'none';
     document.getElementById('form-section').style.display = 'block';
     impostaStato(v.stato);
   }
   window.scrollTo(0, 0);
 }
-window.addEventListener('hashchange', mostraVista);
+
+// Scarta l'analisi in corso (la risposta di Gemini, quando arriva, viene ignorata)
+// e rimette a posto pulsante e barra di caricamento.
+function abbandonaAnalisi() {
+  analisiCorrente++;
+  const btn = document.getElementById('btn-analizza');
+  btn.disabled = false;
+  aggiornaTestoBottone();
+  document.getElementById('loading-bar').classList.remove('active');
+}
 
 // "Clear": svuota foto, campi e risultati. La chiave Gemini resta salvata.
 function clearSessione() {
@@ -1980,6 +2001,7 @@ function clearSessione() {
 }
 
 function nuovaVerifica() {
+  abbandonaAnalisi(); // anche per Clear: un'analisi in corso non deve ripresentare i dati
   document.getElementById('results-section').style.display = 'none';
   document.getElementById('results-section').innerHTML = '';
   document.getElementById('form-section').style.display = 'block';
@@ -2075,9 +2097,20 @@ function apriEmailSegnalazione() {
   // destinatario preimpostato: Ordine Farmacisti La Spezia — da aggiornare con NAS Genova quando disponibile
   window.open('mailto:info@federfarmalaspezia.it?subject=' + subj + '&body=' + body);
 }
+</script>
 
-// Schermata iniziale: menu, oppure la verifica se l'hash la chiede (#spedita / #da-spedire).
-mostraVista();
+<script>
+// Avvio: script a parte, cosi' gira anche se lo script principale si e' fermato
+// per un errore. Schermata iniziale: menu, oppure la verifica se l'hash la
+// chiede (#spedita / #da-spedire). Se qualcosa va storto si mostra il modulo.
+try {
+  window.addEventListener('hashchange', mostraVista);
+  mostraVista();
+} catch (err) {
+  console.error('[Verifica] menu non disponibile, mostro il modulo:', err);
+  document.getElementById('menu-section').style.display = 'none';
+  document.getElementById('form-section').style.display = 'block';
+}
 </script>
 
 <!-- Modale segnalazione ricetta sospetta -->

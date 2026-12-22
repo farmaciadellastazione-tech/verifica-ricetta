@@ -74,3 +74,46 @@ describe('pagine secondarie — tornano al menu', () => {
     });
   }
 });
+
+// Dalla revisione del codice (22/12/2026): analisi in corso, correzione, stampa, avvio.
+describe('menu iniziale — casi limite', () => {
+  it('tornare al menu durante un\'analisi la abbandona (niente risultati sopra il menu né stato cambiato)', () => {
+    const mv = corpoFunzione('mostraVista');
+    expect(mv).toMatch(/abbandonaAnalisi\(\)/);
+    const an = corpoFunzione('analizza');
+    expect(an).toMatch(/const mia = \+\+analisiCorrente;/);
+    // la risposta arrivata dopo l'abbandono si scarta, prima di qualsiasi elaborazione
+    const dopoRisposta = an.slice(an.indexOf('const data = await res.json();'));
+    expect(dopoRisposta.split('\n')[1]).toMatch(/if \(mia !== analisiCorrente\) return;/);
+    // né l'errore né il finally toccano la schermata di un'analisi abbandonata
+    expect(an).toMatch(/catch\(err\) \{\s*\n\s*if \(mia !== analisiCorrente\) return;/);
+    expect(an).toMatch(/finally \{\s*\n\s*if \(mia === analisiCorrente\)/);
+  });
+
+  it('Clear e Nuova verifica abbandonano l\'analisi in corso', () => {
+    expect(corpoFunzione('nuovaVerifica')).toMatch(/abbandonaAnalisi\(\)/);
+    const ab = corpoFunzione('abbandonaAnalisi');
+    expect(ab).toMatch(/analisiCorrente\+\+/);
+    expect(ab).toMatch(/loading-bar/);
+  });
+
+  it('"Correggi e riverifica": tornare dal menu non cancella foto e correzioni', () => {
+    const mv = corpoFunzione('mostraVista');
+    expect(mv).not.toMatch(/ultimoRisultato/);
+  });
+
+  it('il pulsante Menu e il menu non finiscono nella stampa per il medico', () => {
+    const print = HTML.slice(HTML.indexOf('@media print'), HTML.indexOf('@media print') + 600);
+    expect(print).toMatch(/#btn-menu/);
+    expect(print).toMatch(/#menu-section/);
+  });
+
+  it('l\'avvio sta in uno script a parte: un errore nello script principale non blocca la verifica', () => {
+    const avvio = HTML.match(/<script>\s*\/\/ Avvio[\s\S]*?<\/script>/);
+    expect(avvio).not.toBeNull();
+    expect(avvio[0]).toMatch(/mostraVista\(\)/);
+    expect(avvio[0]).toMatch(/form-section/); // ripiego: mostra il modulo
+    const principale = HTML.slice(0, HTML.indexOf(avvio[0]));
+    expect(principale).not.toMatch(/\nmostraVista\(\);/);
+  });
+});
