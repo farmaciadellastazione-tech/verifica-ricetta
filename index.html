@@ -107,6 +107,7 @@
   .btn-analizza { width: 100%; padding: 16px; font-size: 18px; font-weight: 700; background: var(--teal-400); color: #fff; border: none; border-radius: var(--radius-lg); cursor: pointer; transition: opacity 0.15s; letter-spacing: 0.01em; }
   .btn-analizza:hover { opacity: 0.88; }
   .btn-analizza:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-leggi { margin-top: 12px; }
   .loading-bar { height: 3px; background: var(--border); border-radius: 2px; overflow: hidden; margin-top: 10px; display: none; }
   .loading-bar.active { display: block; }
   .loading-bar-inner { height: 100%; background: var(--teal-400); animation: load 2.5s ease-in-out infinite; }
@@ -398,6 +399,8 @@
         <input type="file" id="foto-galleria" accept="image/*" class="foto-input" />
       </div>
       <div class="img-thumbs" id="img-thumbs"></div>
+      <!-- Avvia l'analisi subito dopo lo scatto, senza scorrere fino in fondo -->
+      <button type="button" class="btn-analizza btn-leggi" id="btn-leggi" onclick="analizza()" style="display:none;">📖 Leggi ricetta</button>
       <button type="button" id="img-clear" onclick="rimuoviImg(event)" style="display:none;margin-top:10px;font-size:14px;font-weight:600;color:var(--red-600);background:var(--red-50);border:0.5px solid var(--red-100);border-radius:20px;padding:8px 16px;cursor:pointer;">🗑 Rimuovi foto</button>
       <div class="img-hint" id="img-hint">Per le ricette fronte/retro carica una foto del fronte e una del retro (max 4 foto).</div>
     </div>
@@ -553,7 +556,7 @@
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 187;
+const APP_BUILD = 188;
 const APP_BUILD_DATE = '22/12/2026';
 
 let tipoSelezionato = 'bianca';
@@ -864,6 +867,8 @@ function renderImgThumbs() {
   // Pulsante manuale per liberare tutte le foto (compare solo se ce n'e' almeno una)
   const clearBtn = document.getElementById('img-clear');
   if (clearBtn) clearBtn.style.display = images.length > 0 ? 'inline-block' : 'none';
+  // "Leggi ricetta" vicino alla foto: solo se c'e' almeno una foto
+  document.getElementById('btn-leggi').style.display = images.length > 0 ? 'block' : 'none';
   // Hint dinamico
   const hint = document.getElementById('img-hint');
   if (images.length === 0) hint.textContent = 'Per le ricette fronte/retro carica una foto del fronte e una del retro (max 4 foto).';
@@ -1485,6 +1490,7 @@ async function analizza() {
   document.getElementById('error-msg').style.display = 'none';
   btn.disabled = true;
   btn.textContent = '⏳ Analisi in corso...';
+  aggiornaBtnLeggi(true);
   document.getElementById('loading-bar').classList.add('active');
 
   // Ordine: istruzioni fisse → immagini → dati di questa ricetta (vedi buildPrompt).
@@ -1609,6 +1615,7 @@ async function analizza() {
     if (mia === analisiCorrente) { // altrimenti ci ha gia' pensato abbandonaAnalisi
       btn.disabled = false;
       aggiornaTestoBottone();
+      aggiornaBtnLeggi(false);
       document.getElementById('loading-bar').classList.remove('active');
     }
   }
@@ -1988,7 +1995,15 @@ function abbandonaAnalisi() {
   const btn = document.getElementById('btn-analizza');
   btn.disabled = false;
   aggiornaTestoBottone();
+  aggiornaBtnLeggi(false);
   document.getElementById('loading-bar').classList.remove('active');
+}
+
+// Pulsante "Leggi ricetta" sotto la foto: stesso stato del pulsante in fondo.
+function aggiornaBtnLeggi(inCorso) {
+  const b = document.getElementById('btn-leggi');
+  b.disabled = inCorso;
+  b.textContent = inCorso ? '⏳ Lettura in corso...' : '📖 Leggi ricetta';
 }
 
 // "Clear": svuota foto, campi e risultati. La chiave Gemini resta salvata.
@@ -2032,6 +2047,8 @@ function toggleApiKey() {
 
 function mostraErrore(msg) {
   const el=document.getElementById('error-msg'); el.textContent=msg; el.style.display='block';
+  // Il messaggio sta in fondo al modulo: se si e' premuto "Leggi ricetta" sotto la foto non si vedrebbe
+  el.scrollIntoView({ behavior:'smooth', block:'center' });
 }
 
 function escHtml(s) {
