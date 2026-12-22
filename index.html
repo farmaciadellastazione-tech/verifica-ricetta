@@ -1570,7 +1570,8 @@ async function analizza() {
     // non deve cancellare quanto letto dall'analisi precedente.
     if (images.length) {
       const str = v => (typeof v === 'string' ? v : '');
-      fofiDatiFoto = [str(result.medico_prescrittore), ...(Array.isArray(result.farmaci) ? result.farmaci.map(str) : [])].filter(Boolean);
+      const letti = [str(result.medico_prescrittore), ...(Array.isArray(result.farmaci) ? result.farmaci.map(str) : [])].filter(Boolean);
+      fofiDatiFoto = datiFotoFofi(fofiDatiFoto, letti, correzioneInCorso);
     }
     cercaFOFI();
     result = integraFOFI(result, { voci: fofiHits, totale: fofiTotale });
@@ -1790,6 +1791,15 @@ function visibilitaCondizionale(id) {
   if (id === 'timbro-sped-row') return statoRicetta === 'gia-spedita' ? '' : 'none';
   if (id === 'prezzo-sped-row') return (statoRicetta === 'gia-spedita' && tipoSelezionato !== 'ssn') ? '' : 'none';
   return '';
+}
+
+// Nomi letti dalla foto (medico, farmaci) per il confronto FOFI. In "Correggi e
+// riverifica" la foto (rimasta perche' l'esito aveva problemi) viene riletta: i
+// nomi nuovi si AGGIUNGONO a quelli della prima lettura, cosi' un nome letto
+// diversamente la seconda volta non fa sparire l'allarme FOFI.
+function datiFotoFofi(precedenti, nuovi, correzione) {
+  const tutti = correzione ? [...(precedenti || []), ...(nuovi || [])] : [...(nuovi || [])];
+  return [...new Set(tutti)];
 }
 
 // Verdetto finale (dopo i controlli del sistema) → la foto si puo' cancellare?

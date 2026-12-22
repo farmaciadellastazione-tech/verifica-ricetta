@@ -49,3 +49,30 @@ describe('analizza — usa il verdetto finale (dopo i controlli del sistema)', (
     expect(corpoFunzione('correggiERiverifica')).not.toMatch(/rimuoviImg\(/);
   });
 });
+
+// Revisione 22/12/2026: con la foto che resta, "Correggi e riverifica" rilegge la
+// foto. I nomi letti la prima volta (medico, farmaci) non devono sparire dal
+// confronto FOFI: se la seconda lettura li legge diversamente l'allarme si perderebbe.
+const srcDati = HTML.match(/function datiFotoFofi\(precedenti, nuovi, correzione\) \{[\s\S]*?\n\}/);
+const datiFotoFofi = srcDati && new Function(`${srcDati[0]}; return datiFotoFofi;`)();
+
+describe('datiFotoFofi — nomi letti dalla foto per il confronto FOFI', () => {
+  it('è definita in index.html', () => {
+    expect(typeof datiFotoFofi).toBe('function');
+  });
+
+  it('in correzione si aggiungono a quelli della prima lettura, senza doppioni', () => {
+    expect(datiFotoFofi(['Rossi Mario', 'Depalgos'], ['Rossi M.', 'Depalgos'], true))
+      .toEqual(['Rossi Mario', 'Depalgos', 'Rossi M.']);
+    expect(datiFotoFofi(['Rossi Mario'], [], true)).toEqual(['Rossi Mario']);
+  });
+
+  it('ricetta nuova (non in correzione): solo quelli della foto appena letta', () => {
+    expect(datiFotoFofi(['Rossi Mario'], ['Bianchi Luca'], false)).toEqual(['Bianchi Luca']);
+  });
+
+  it('analizza la usa con correzioneInCorso', () => {
+    const an = corpoFunzione('analizza');
+    expect(an).toMatch(/fofiDatiFoto = datiFotoFofi\(fofiDatiFoto, [^;]+, correzioneInCorso\);/);
+  });
+});
