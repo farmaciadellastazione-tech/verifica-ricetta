@@ -74,3 +74,17 @@ describe('annotazione del prezzo praticato', () => {
     expect(trova(farmaciAdempimenti(esito(['OSP'])), /prezzo/)).toBeUndefined();
   });
 });
+
+// Revisione 22/12/2026
+describe('revisione: prezzo solo su ricetta bianca, sez. E non ripetibile', () => {
+  it('il prezzo si riferisce alla ricetta bianca (sulla SSN c\'è la fustella)', () => {
+    const p = trova(farmaciAdempimenti(esito(['RR'])), /prezzo praticato/);
+    expect(p.testo).toMatch(/^Su ricetta bianca/);
+  });
+
+  it('sez. E con regime RNR: controllo di regolarità della non ripetibile', () => {
+    const s = { sezione: 'E', documento: false, testo: '' };
+    expect(trova(farmaciAdempimenti(esito(['RNR'], s)), /regolarità/).testo).toMatch(/paziente/);
+    expect(trova(farmaciAdempimenti(esito(['RR'], s)), /regolarità/).testo).not.toMatch(/paziente/);
+  });
+});

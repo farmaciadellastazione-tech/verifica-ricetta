@@ -496,8 +496,9 @@ const _FAR_FONTI = {
 // e medico. La sez. A ha il suo controllo della ricetta a ricalco.
 function _farRegolarita(codici, s) {
   if (s && s.sezione === 'A') return null;
-  const nonRipetibile = s && s.sezione ? s.sezione !== 'E'
-    : codici.some(c => c === 'RNR' || c === 'RNRL' || c === 'RMR');
+  // sez. E: decide il regime AIFA (di solito RR, ma puo' essere RNR)
+  const daCodici = codici.some(c => c === 'RNR' || c === 'RNRL' || c === 'RMR');
+  const nonRipetibile = s && s.sezione && s.sezione !== 'E' ? true : daCodici;
   const dem = ' Sul promemoria dematerializzato la firma è sostituita dal codice fiscale del medico e dal codice di autenticazione.';
   return nonRipetibile
     ? { testo: 'Controllare la regolarità della ricetta: nome e cognome o codice fiscale del paziente (le sole iniziali se serve riservatezza), medico prescrittore chiaramente indicato, data di redazione e firma del medico.' + dem, fonte: _FAR_FONTI.regolaritaRNR, tipo: 'obbligo' }
@@ -567,7 +568,8 @@ function farmaciAdempimenti(esito) {
   const s = esito.stupefacente;
   const regolarita = _farRegolarita(codici, s);
   if (regolarita) out.push(regolarita);
-  const prezzo = a('Alla spedizione, annotare sulla ricetta il prezzo praticato.', F.prezzo, 'buona-pratica');
+  // Solo ricetta bianca: sulla ricetta SSN c'e' la fustella (come nel modulo di index.html)
+  const prezzo = a('Su ricetta bianca, alla spedizione annotare il prezzo praticato.', F.prezzo, 'buona-pratica');
   const perSezione = s && s.sezione ? _farAdempimentiStupefacente(s) : null;
   if (perSezione) {
     out.push(...perSezione, prezzo);

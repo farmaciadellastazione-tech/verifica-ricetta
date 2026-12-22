@@ -1339,8 +1339,8 @@ ASSUNTI FONDAMENTALI DELLA MODALITA' POST (non violarli):
 POPOLAMENTO CAMPI:
 - "controlli": OGNI adempimento post-spedizione previsto va elencato. Determina lo stato in questo ORDINE:
   1. Se il farmacista ha CONFERMATO VISIVAMENTE l'adempimento nel form (es. "Timbro di spedizione: PRESENTE", "Prezzo annotato: ANNOTATO") -> stato "ok", nota "confermato visivamente dal farmacista". Questa conferma e' priorit aria.
-  2. Se il farmacista ha dichiarato ASSENTE/NON annotato -> stato "errore" + azione richiesta.
-  3. Altrimenti guarda l'IMMAGINE: se l'adempimento e' visibile chiaramente -> "ok"; se l'immagine mostra chiaramente la sua assenza -> "errore".
+  2. Se il farmacista ha dichiarato ASSENTE/NON annotato -> stato "errore" + azione richiesta (salvo il prezzo su una specialita': vedi PREZZO PRATICATO, "attenzione").
+  3. Altrimenti guarda l'IMMAGINE: se l'adempimento e' visibile chiaramente -> "ok"; se l'immagine mostra chiaramente la sua assenza -> "errore" (salvo il prezzo su una specialita': vedi PREZZO PRATICATO, "attenzione").
   4. Se l'adempimento non e' verificabile dall'immagine (foto sfocata/tagliata/fuori inquadratura) e il farmacista non ha confermato -> "attenzione" con nota "non verificabile dall'immagine: confermare nel campo dedicato del form o caricare foto piu' dettagliata". NON usare "errore" in questo caso.
   5. "info" SOLO per note di contesto, NON per adempimenti mancanti.
 - "azioni_richieste": azioni CORRETTIVE per le inadempienze EFFETTIVAMENTE rilevate. Esempi:
@@ -1351,6 +1351,7 @@ POPOLAMENTO CAMPI:
 - "azioni_urgenti": inadempienze a rischio sanzione NAS/ASL (es. mancato registro stupefacenti per Sez. A/B/C — morfina/fentanil fiale e metilfenidato orale Ritalin/Medikinet/Concerta (A), sodio oxibato/GHB Alcover (B), fenobarbital/Gardenale/Luminale (C) — NON per Sez. D/E come tramadolo/Oxycontin/Depalgos/Tachidol; ricetta benzo o sez. C/D restituita al paziente quando invece andava trattenuta).
 
 ADEMPIMENTI POST-SPEDIZIONE DA VERIFICARE (applica solo i pertinenti a tipo + classe; verifica dall'IMMAGINE):
+(Dove qui sotto si dice "prezzo" per una ricetta di medicinali per uso umano vale la regola PREZZO PRATICATO: su una specialita' il prezzo mancante e' "attenzione", mai "errore"; e' "errore" solo per le preparazioni galeniche.)
 * TUTTE: timbro di spedizione con data leggibile sull'immagine.
 * SSN: fustella applicata visibile sull'immagine, NRE annullato sul SAR (non verificabile da immagine -> "attenzione" + nota).
 * Bianca RR standard: timbro spedizione con data sull'immagine, prezzo annotato sull'immagine (ricetta restituita al paziente, OK — la trattenuta NON e' richiesta per RR).

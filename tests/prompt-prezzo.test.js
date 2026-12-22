@@ -47,3 +47,18 @@ describe('prompt — prezzo praticato', () => {
     expect(html).toMatch(/if \(id === 'prezzo-sped-row'\) return \(statoRicetta === 'gia-spedita'/);
   });
 });
+
+// Revisione 22/12/2026: il blocco POST non deve contraddire la regola del prezzo.
+describe('prompt — blocco POST coerente con PREZZO PRATICATO', () => {
+  it('i passi 2 e 3 ("ASSENTE" / assenza -> "errore") fanno eccezione per il prezzo', () => {
+    const passo2 = (html.match(/  2\. Se il farmacista ha dichiarato ASSENTE\/NON annotato[^\n]*/) || [''])[0];
+    const passo3 = (html.match(/  3\. Altrimenti guarda l'IMMAGINE[^\n]*/) || [''])[0];
+    expect(passo2).toMatch(/PREZZO PRATICATO/);
+    expect(passo3).toMatch(/PREZZO PRATICATO/);
+  });
+
+  it('l\'elenco degli adempimenti post-spedizione rimanda alla regola del prezzo', () => {
+    const intro = (html.match(/ADEMPIMENTI POST-SPEDIZIONE DA VERIFICARE[^\n]*\n[^\n]*/) || [''])[0];
+    expect(intro).toMatch(/PREZZO PRATICATO/);
+  });
+});
