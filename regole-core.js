@@ -58,6 +58,42 @@ function trattamentoCircolare(oggetto) {
   return { gemini: circolarePertinente(oggetto), avviso: circolareDaValutare(oggetto) };
 }
 
+// Mail dell'Ordine SP con oggetto generico "Circolari FOFI nr. 16211-16212-…":
+// l'oggetto ha solo i numeri, i titoli stanno nel corpo ("16214 : Ministero della
+// Salute: … stupefacenti …"). Il 22/12/2026 la 16214 e' stata saltata cosi'.
+function oggettoElencoFofi(oggetto) {
+  return /circolar[ei]\s+fofi\s+nr\b/i.test(String(oggetto || ''));
+}
+
+// Titoli "NNNNN : titolo" dell'elenco nel corpo, nell'ordine. Il titolo finisce
+// all'asterisco (grassetto nel testo della mail), a capo o a "Cordiali saluti".
+function titoliElencoFofi(corpo) {
+  const s = String(corpo || '');
+  const re = /(?:^|[\s*])(\d{5})\s*:\s*/g;
+  const trovati = [];
+  let m;
+  while ((m = re.exec(s))) trovati.push({ n: m[1], da: m.index + m[0].length, inizio: m.index });
+  return trovati.map((t, i) => {
+    const fino = i + 1 < trovati.length ? trovati[i + 1].inizio : s.length;
+    const titolo = s.slice(t.da, fino).split(/\*|\n|Cordiali saluti/i)[0].replace(/\s+/g, ' ').trim();
+    return titolo ? `${t.n} : ${titolo}` : '';
+  }).filter(Boolean);
+}
+
+// Come trattamentoCircolare, ma per le mail-elenco dell'Ordine giudica anche i
+// singoli titoli del corpo. titoliAvviso: le circolari da valutare a mano.
+function trattamentoMail(oggetto, corpo) {
+  const base = trattamentoCircolare(oggetto);
+  if (!oggettoElencoFofi(oggetto)) return { ...base, titoliAvviso: [] };
+  const titoli = titoliElencoFofi(corpo);
+  const titoliAvviso = titoli.filter(circolareDaValutare);
+  return {
+    gemini: base.gemini || titoli.some(circolarePertinente),
+    avviso: base.avviso || titoliAvviso.length > 0,
+    titoliAvviso,
+  };
+}
+
 // Testo normalizzato per i confronti: minuscolo, senza accenti, sillabazione
 // di fine riga ricomposta, punteggiatura e a capo ridotti a spazi.
 function _norm(s) {
@@ -343,6 +379,6 @@ function prRegoleInAttesa(pulls) {
 
 // ── Export per browser + Node ────────────────────────────────────────────
 
-const _regoleExports = { TIPI_REGOLA, circolarePertinente, circolareDaValutare, trattamentoCircolare, estrattoPresente, validaRegola, avvisiRegola, promptEstrazione, parseRispostaEstrazione, rispostaLeggibile, regoleToPrompt, regoleToDbFile, regolaDuplicata, regoleNuove, reportPR, diagnosiChiave, erroreGemini, esitoCorsa, prRegoleInAttesa };
+const _regoleExports = { TIPI_REGOLA, circolarePertinente, circolareDaValutare, trattamentoCircolare, oggettoElencoFofi, titoliElencoFofi, trattamentoMail, estrattoPresente, validaRegola, avvisiRegola, promptEstrazione, parseRispostaEstrazione, rispostaLeggibile, regoleToPrompt, regoleToDbFile, regolaDuplicata, regoleNuove, reportPR, diagnosiChiave, erroreGemini, esitoCorsa, prRegoleInAttesa };
 Object.assign(globalThis, _regoleExports);
 if (typeof module !== 'undefined' && module.exports) module.exports = _regoleExports;
