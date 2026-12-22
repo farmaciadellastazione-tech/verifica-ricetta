@@ -12,12 +12,13 @@ name: Aggiornamento regole di prescrizione
 
 on:
   schedule:
-    # lun-sab due volte (UTC): 07:17 e 13:47 ora solare, un'ora dopo con l'ora
-    # legale. Minuti insoliti e due giri: le esecuzioni programmate di GitHub
-    # alle ore/mezz'ore tonde arrivano in ritardo o saltano (28/11/2026). Le
-    # circolari già lette vengono saltate, quindi il secondo giro non duplica.
-    - cron: '17 6 * * 1-6'
-    - cron: '47 12 * * 1-6'
+    # lun-sab ogni 3 ore dalle 6 alle 18 UTC: in Italia 07:17, 10:17, 13:17,
+    # 16:17, 19:17 con l'ora solare, un'ora dopo con l'ora legale.
+    # GitHub salta o ritarda molte corse programmate (a dicembre 2026 quella
+    # del mattino mancava quasi sempre, 22/12/2026): più giri recuperano quelli
+    # saltati. Le circolari già lette vengono saltate, quindi non si duplica.
+    # Minuto 17: alle ore/mezz'ore tonde GitHub è più carico (28/11/2026).
+    - cron: '17 6-18/3 * * 1-6'
   workflow_dispatch:
     inputs:
       giorni:
@@ -53,11 +54,17 @@ jobs:
         with:
           node-version: '24'
 
+      # Pacchetti Ubuntu (lettura PDF e OCR): l'archivio di Ubuntu a volte non
+      # risponde (21/12/2026, codice 100). Tre tentativi a 30 s prima di fallire.
       - name: Installa dipendenze
         run: |
           npm ci
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq poppler-utils unzip tesseract-ocr tesseract-ocr-ita >/dev/null
+          for i in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils unzip tesseract-ocr tesseract-ocr-ita >/dev/null && break
+            if [ "$i" = 3 ]; then echo "::error::installazione pacchetti Ubuntu fallita 3 volte"; exit 1; fi
+            echo "::warning::installazione pacchetti Ubuntu fallita (tentativo $i), riprovo tra 30 s"
+            sleep 30
+          done
 
       # Con una PR ancora aperta si riparte dal suo file: le regole in attesa
       # di revisione e le correzioni fatte a mano nel branch non si perdono.
