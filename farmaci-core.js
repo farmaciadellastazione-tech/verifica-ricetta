@@ -124,7 +124,7 @@ function farmaciSezioneStupefacenti(principi, regimi) {
     const post2009 = _farContiene(pp, _FAR_SEZ_D_POST_2009);
     const r = esito('D', post2009);
     r.testo += post2009
-      ? ' Sostanza entrata in sez. D dopo il 15/06/2009: documento del ritirante e conservazione 2 anni (art. 45 c. 6-bis DPR 309/90).'
+      ? ' Sostanza entrata in sez. D dopo il 15/06/2009: su ricetta bianca documento del ritirante e copia conservata 2 anni; su ricetta SSN o a ricalco no (art. 45 c. 6-bis DPR 309/90).'
       : ' Niente documento del ritirante (sostanza in sez. D prima del 15/06/2009); conservazione 6 mesi.';
     return r;
   }
@@ -487,7 +487,10 @@ const _FAR_FONTI = {
   // Guida pratica per il farmacista (FOFI, 2010): elementi obbligatori della ricetta
   regolaritaRR: 'art. 88 D.Lgs. 219/2006; Guida pratica per il farmacista FOFI',
   // ricetta SSN: codice fiscale dell'assistito (Sistema Tessera Sanitaria)
-  cfSsn: 'art. 50 DL 269/2003 (Sistema Tessera Sanitaria)',
+  cfSsn: 'art. 50 DL 269/2003, conv. L. 326/2003 (Sistema Tessera Sanitaria)',
+  // ricetta SSN: validita' e adempimenti di spedizione, come nel prompt della verifica
+  ssnValidita: 'disciplina della ricetta SSN (come nella verifica ricetta)',
+  ssnSpedizione: 'convenzione farmaceutica nazionale (DPR 371/1998)',
   regolaritaRNR: 'art. 89 D.Lgs. 219/2006; Guida pratica per il farmacista FOFI',
   // Il Consiglio di Stato ha limitato l'obbligo dell'art. 37 alle galeniche
   prezzo: 'buona pratica per le specialità: obbligatorio solo sulle ricette di preparazioni galeniche (art. 37 R.D. 1706/1938; Cons. Stato sent. 5574/2009)',
@@ -538,8 +541,11 @@ function _farAdempimentiStupefacente(s) {
       dataTimbro(F.federfarma),
     ];
     if (s.documento) {
-      out.push(a('Chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento (sostanza entrata in sez. D dopo il 15/06/2009).', F.art45c6bis));
-      out.push(a('Conservare la ricetta 2 anni dalla data di spedizione.', F.art45c6bis));
+      // art. 45 c. 6-bis: "limitatamente alle ricette diverse da quella di cui al DM
+      // 10 marzo 2006 o da quella del SSN" (come nel prompt della verifica)
+      out.push(a('Su ricetta bianca: chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento (sostanza entrata in sez. D dopo il 15/06/2009).', F.art45c6bis));
+      out.push(a('Su ricetta bianca: conservare copia della ricetta per 2 anni dalla data di spedizione.', F.art45c6bis));
+      out.push(a('Su ricetta SSN o a ricalco: niente documento di chi ritira e niente copia da conservare 2 anni (art. 45 c. 6-bis).', F.art45c6bis, 'nota'));
     } else {
       out.push(a('Conservare la ricetta 6 mesi dalla data di spedizione.', F.federfarma));
       out.push(a('Niente documento di chi ritira (sostanza in sez. D da prima del 15/06/2009).', F.art45c6bis, 'nota'));
@@ -582,9 +588,11 @@ function farmaciAdempimenti(esito) {
       out.push(a('Ritirare la ricetta: vale 30 giorni (escluso quello di emissione) per una sola erogazione.', F.art89));
       out.push(a('Conservarla 6 mesi, se non va al SSN per il rimborso; poi distruggerla in modo che nessuno possa leggerne i dati.', F.art89));
     } else {
-      out.push(a('Validità 6 mesi dalla compilazione, fino a 10 erogazioni (salvo diversa indicazione del medico).', F.art88));
+      // Classe A: la regola della RR vale per la ricetta bianca; quella SSN e' piu' sotto
+      const bianca = esito.classe && esito.classe.codice === 'A' ? 'Su ricetta bianca: ' : '';
+      out.push(a(bianca + (bianca ? 'validità' : 'Validità') + ' 6 mesi dalla compilazione, fino a 10 erogazioni (salvo diversa indicazione del medico).', F.art88));
       out.push(a('Se il medico prescrive più di una confezione la ricetta non è ripetibile.', F.art88));
-      out.push(a('La ricetta resta al paziente (la legge non ne prevede il ritiro).', F.art88, 'nota'));
+      out.push(a(bianca + (bianca ? 'la' : 'La') + ' ricetta resta al paziente (la legge non ne prevede il ritiro).', F.art88, 'nota'));
     }
     out.push(a('Annotare la data di spedizione e apporre il timbro della farmacia.', F.buonaPratica, 'buona-pratica'));
     out.push(prezzo);
@@ -594,7 +602,9 @@ function farmaciAdempimenti(esito) {
     out.push(a('Verificare che il prescrittore sia lo specialista o il centro indicato sulla confezione.', F.art93));
   }
   if (esito.classe && esito.classe.codice === 'A') {
+    out.push(a('Su ricetta SSN: vale 30 giorni (escluso quello di emissione) per una sola erogazione, salvo la ricetta ripetibile per pazienti cronici indicata dal medico; la ricetta si trattiene per il rimborso.', F.ssnValidita, 'ssn'));
     out.push(a('Su ricetta SSN: il codice fiscale del paziente è obbligatorio.', F.cfSsn, 'ssn'));
+    out.push(a('Su ricetta SSN: applicare le fustelle e apporre il timbro della farmacia con la data di spedizione.', F.ssnSpedizione, 'ssn'));
     if (esito.pt) out.push(a('Su ricetta SSN: verificare il piano terapeutico (prescrittore autorizzato e validità).', F.aifaPt, 'ssn'));
     if (esito.dpc) {
       let t = 'Su ricetta SSN: erogare in DPC (distribuzione per conto)';
