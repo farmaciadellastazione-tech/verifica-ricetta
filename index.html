@@ -171,8 +171,19 @@
 
   /* Install PWA button — visibile solo quando installabile */
   .install-btn { display: none; margin-top: 8px; font-size: 14px; font-weight: 500; color: #fff; background: var(--teal-400); border: none; border-radius: 20px; padding: 8px 16px; cursor: pointer; transition: opacity 0.15s; }
-  .nav-btn { display: inline-block; margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--teal-600); background: var(--teal-50); border: 0.5px solid var(--teal-100); border-radius: 20px; padding: 8px 16px; cursor: pointer; text-decoration: none; transition: opacity 0.15s; }
-  .nav-btn:hover { opacity: 0.85; }
+
+  /* Menu iniziale: una voce per funzione, con una riga di spiegazione */
+  .menu-lista { display: flex; flex-direction: column; gap: 10px; }
+  .menu-voce { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 14px 16px; background: var(--bg-pri, #fff); border: 0.5px solid var(--border-sec); border-radius: var(--radius-lg); cursor: pointer; text-decoration: none; color: inherit; font: inherit; transition: background 0.15s, border-color 0.15s; }
+  .menu-voce:hover { background: var(--teal-50); border-color: var(--teal-100); }
+  .menu-ico { font-size: 26px; flex-shrink: 0; width: 34px; text-align: center; }
+  .menu-testo { display: flex; flex-direction: column; gap: 2px; }
+  .menu-titolo { font-size: 16px; font-weight: 600; color: var(--teal-600); }
+  .menu-desc { font-size: 14px; color: var(--text-sec); line-height: 1.35; }
+  .menu-voce.clear .menu-titolo { color: var(--text-sec); }
+  .menu-esito { margin-top: 12px; padding: 10px 14px; background: var(--green-50); border: 0.5px solid var(--teal-100); border-radius: 8px; font-size: 14px; color: var(--green-600); }
+  .btn-menu { display: inline-block; margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--teal-600); background: transparent; border: 0.5px solid var(--teal-100); border-radius: 20px; padding: 6px 14px; text-decoration: none; }
+  .btn-menu:hover { background: var(--teal-50); }
   .install-btn:hover { opacity: 0.9; }
   .install-btn.show { display: inline-block; }
 
@@ -206,7 +217,7 @@
     html.testo-1, html.testo-2 { zoom: 1; }   /* in stampa usa i pt espliciti, niente zoom */
     body { background: #fff; padding: 0; color: #000; font-size: 11pt; }
     .container { max-width: none; margin: 0; padding: 0; }
-    .page-header, #api-config, #form-section, .install-btn, .footer,
+    .page-header, #api-config, #form-section, #menu-section, #btn-menu, .install-btn, .footer,
     .fofi-alert, .db-badge, .print-hide, .bd-overlay, .fofi-link { display: none !important; }
     .print-only { display: block !important; }
     .results-card { border: 1.5px solid #000; border-radius: 0; box-shadow: none; margin: 0; page-break-inside: avoid; }
@@ -286,8 +297,6 @@
     <p>Analisi AI + Banca Dati Circolari FOFI (falsificazioni e furti)</p>
     <div class="db-badge"><div class="db-badge-dot"></div><span id="db-status">Caricamento banca dati...</span></div>
     <br>
-    <a class="nav-btn" href="banca-dati.html">📖 Consulta banca dati FOFI</a>
-    <a class="nav-btn" href="farmaci.html">💊 Che ricetta serve?</a>
     <button class="install-btn" id="install-btn" onclick="installaPWA()">📲 Installa app sul telefono</button>
     <div class="text-size-row">
       <span class="text-size-cap">Dimensione testo</span>
@@ -302,7 +311,44 @@
   <!-- Avviso: nuove regole di prescrizione in attesa di revisione (vedi controllaPRRegole) -->
   <div class="avviso-regole" id="avviso-regole" hidden></div>
 
-  <div id="form-section">
+  <!-- MENU INIZIALE: mostrato all'apertura (nessun hash) e con "☰ Menu" -->
+  <div id="menu-section">
+    <div class="card">
+      <div class="section-label">Cosa vuoi fare?</div>
+      <div class="menu-lista">
+        <a class="menu-voce" href="#spedita">
+          <span class="menu-ico">🔍</span>
+          <span class="menu-testo"><span class="menu-titolo">1. Verifica ricetta già spedita</span>
+          <span class="menu-desc">Controllo a posteriori: la spedizione è conforme?</span></span>
+        </a>
+        <a class="menu-voce" href="#da-spedire">
+          <span class="menu-ico">📋</span>
+          <span class="menu-testo"><span class="menu-titolo">2. Verifica ricetta da spedire</span>
+          <span class="menu-desc">Pre-controllo con foto prima di consegnare il farmaco</span></span>
+        </a>
+        <a class="menu-voce" href="farmaci.html">
+          <span class="menu-ico">💊</span>
+          <span class="menu-testo"><span class="menu-titolo">3. Prescrivibilità farmaci e adempimenti</span>
+          <span class="menu-desc">Che ricetta serve, DPC, cosa deve fare il farmacista</span></span>
+        </a>
+        <a class="menu-voce" href="banca-dati.html">
+          <span class="menu-ico">📖</span>
+          <span class="menu-testo"><span class="menu-titolo">4. Banca dati FOFI</span>
+          <span class="menu-desc">Ricette falsificate e timbri rubati segnalati</span></span>
+        </a>
+        <button type="button" class="menu-voce clear" onclick="clearSessione()">
+          <span class="menu-ico">🧹</span>
+          <span class="menu-testo"><span class="menu-titolo">5. Clear</span>
+          <span class="menu-desc">Cancella foto, dati inseriti e risultati (la chiave Gemini resta)</span></span>
+        </button>
+      </div>
+      <div class="menu-esito" id="menu-esito" hidden></div>
+    </div>
+  </div><!-- /menu-section -->
+
+  <a class="btn-menu" id="btn-menu" href="#menu" style="display:none;">☰ Menu</a>
+
+  <div id="form-section" style="display:none;">
 
     <!-- FOFI ALERT (shown live during typing) -->
     <div class="fofi-alert" id="fofi-alert">
@@ -507,8 +553,8 @@
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 186;
-const APP_BUILD_DATE = '21/12/2026';
+const APP_BUILD = 187;
+const APP_BUILD_DATE = '22/12/2026';
 
 let tipoSelezionato = 'bianca';
 let statoRicetta = 'da-spedire';   // 'da-spedire' (pre-controllo) | 'gia-spedita' (verifica conformità)
@@ -545,6 +591,7 @@ function descriviTempi(ms, modello, usage) {
   }
   return pezzi.join(' · ');
 }
+let analisiCorrente = 0;      // numero dell'ultima analisi avviata (vedi abbandonaAnalisi)
 let ultimoRisultato = null;   // usato da correggiERiverifica per limitare i campi a quelli non conformi
 
 document.getElementById('app-version').textContent = `Build ${APP_BUILD} · ${APP_BUILD_DATE}`;
@@ -669,14 +716,14 @@ document.querySelectorAll('.tipo-tabs .tipo-tab').forEach(tab => {
 });
 
 // Stato ricetta tabs (da-spedire vs gia-spedita) — cambia anche il testo del bottone analizza
+function impostaStato(stato) {
+  document.querySelectorAll('.stato-tabs .tipo-tab').forEach(t => t.classList.toggle('active', t.dataset.stato === stato));
+  statoRicetta = stato;
+  aggiornaTestoBottone();
+  aggiornaCampiPost();
+}
 document.querySelectorAll('.stato-tabs .tipo-tab').forEach(tab => {
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.stato-tabs .tipo-tab').forEach(t => t.classList.remove('active'));
-    tab.classList.add('active');
-    statoRicetta = tab.dataset.stato;
-    aggiornaTestoBottone();
-    aggiornaCampiPost();
-  });
+  tab.addEventListener('click', () => impostaStato(tab.dataset.stato));
 });
 
 function aggiornaCampiPost() {
@@ -1432,6 +1479,9 @@ async function analizza() {
   if (!images.length && !farmaco) { mostraErrore('Carica almeno una foto oppure inserisci almeno il farmaco.'); return; }
 
   const btn = document.getElementById('btn-analizza');
+  // Numero di questa analisi: se nel frattempo si torna al menu, si fa Clear o
+  // Nuova verifica (abbandonaAnalisi), la risposta di Gemini viene scartata.
+  const mia = ++analisiCorrente;
   document.getElementById('error-msg').style.display = 'none';
   btn.disabled = true;
   btn.textContent = '⏳ Analisi in corso...';
@@ -1487,6 +1537,7 @@ async function analizza() {
       console.info(`[Verifica] Servito da modello fallback: ${modelloUsato}`);
     }
     const data = await res.json();
+    if (mia !== analisiCorrente) return; // analisi abbandonata: niente risultati sopra il menu
     // Durata dall'invio alla risposta (compresi eventuali tentativi di fallback)
     ultimiTempi = descriviTempi(performance.now() - t0, modelloUsato, data.usageMetadata);
     console.info(`[Verifica] ${ultimiTempi}`);
@@ -1530,6 +1581,7 @@ async function analizza() {
     // errore le foto restano per poter riprovare.
     rimuoviImg();
   } catch(err) {
+    if (mia !== analisiCorrente) return; // analisi abbandonata: l'errore non interessa piu'
     correzioneInCorso = false; // analisi fallita: la correzione si chiude
     // Un nuovo tentativo senza foto perde le righe (esito "da verificare") ma non
     // rischia di applicarle a un'altra ricetta inserita a mano.
@@ -1554,9 +1606,11 @@ async function analizza() {
     }
     mostraErrore(msg);
   } finally {
-    btn.disabled = false;
-    aggiornaTestoBottone();
-    document.getElementById('loading-bar').classList.remove('active');
+    if (mia === analisiCorrente) { // altrimenti ci ha gia' pensato abbandonaAnalisi
+      btn.disabled = false;
+      aggiornaTestoBottone();
+      document.getElementById('loading-bar').classList.remove('active');
+    }
   }
 }
 
@@ -1893,7 +1947,61 @@ function stampaReport() {
   window.print();
 }
 
+// ─── MENU INIZIALE ─────────────────────────────────────────────────────
+// La schermata dipende dall'hash: #spedita / #da-spedire aprono la verifica,
+// tutto il resto mostra il menu. Così il tasto indietro del telefono e il
+// link "Torna al menu" delle altre pagine riportano al menu.
+function vistaDaHash(hash) {
+  if (hash === '#spedita') return { vista: 'verifica', stato: 'gia-spedita' };
+  if (hash === '#da-spedire') return { vista: 'verifica', stato: 'da-spedire' };
+  return { vista: 'menu' };
+}
+
+function mostraVista() {
+  const v = vistaDaHash(location.hash);
+  const menu = v.vista === 'menu';
+  document.getElementById('menu-section').style.display = menu ? '' : 'none';
+  document.getElementById('btn-menu').style.display = menu ? 'none' : '';
+  if (menu) {
+    // Un'analisi ancora in corso si abbandona: la risposta non deve comparire
+    // sopra il menu ne' prendere lo stato scelto dopo (gia' spedita/da spedire).
+    abbandonaAnalisi();
+    document.getElementById('form-section').style.display = 'none';
+    document.getElementById('results-section').style.display = 'none';
+  } else {
+    document.getElementById('menu-esito').hidden = true;
+    // Una verifica gia' conclusa (risultati presenti) non si riapre dal menu:
+    // si riparte da zero. Senza risultati i campi restano ("☰ Menu" premuto per
+    // sbaglio, oppure in "Correggi e riverifica" con foto e correzioni).
+    if (document.getElementById('results-section').innerHTML) nuovaVerifica();
+    document.getElementById('results-section').style.display = 'none';
+    document.getElementById('form-section').style.display = 'block';
+    impostaStato(v.stato);
+  }
+  window.scrollTo(0, 0);
+}
+
+// Scarta l'analisi in corso (la risposta di Gemini, quando arriva, viene ignorata)
+// e rimette a posto pulsante e barra di caricamento.
+function abbandonaAnalisi() {
+  analisiCorrente++;
+  const btn = document.getElementById('btn-analizza');
+  btn.disabled = false;
+  aggiornaTestoBottone();
+  document.getElementById('loading-bar').classList.remove('active');
+}
+
+// "Clear": svuota foto, campi e risultati. La chiave Gemini resta salvata.
+function clearSessione() {
+  nuovaVerifica();
+  document.getElementById('form-section').style.display = 'none';
+  const esito = document.getElementById('menu-esito');
+  esito.textContent = '🧹 Sessione pulita: foto, dati e risultati cancellati. Puoi chiudere l\'app.';
+  esito.hidden = false;
+}
+
 function nuovaVerifica() {
+  abbandonaAnalisi(); // anche per Clear: un'analisi in corso non deve ripresentare i dati
   document.getElementById('results-section').style.display = 'none';
   document.getElementById('results-section').innerHTML = '';
   document.getElementById('form-section').style.display = 'block';
@@ -1988,6 +2096,20 @@ function apriEmailSegnalazione() {
   const body  = encodeURIComponent(testo);
   // destinatario preimpostato: Ordine Farmacisti La Spezia — da aggiornare con NAS Genova quando disponibile
   window.open('mailto:info@federfarmalaspezia.it?subject=' + subj + '&body=' + body);
+}
+</script>
+
+<script>
+// Avvio: script a parte, cosi' gira anche se lo script principale si e' fermato
+// per un errore. Schermata iniziale: menu, oppure la verifica se l'hash la
+// chiede (#spedita / #da-spedire). Se qualcosa va storto si mostra il modulo.
+try {
+  window.addEventListener('hashchange', mostraVista);
+  mostraVista();
+} catch (err) {
+  console.error('[Verifica] menu non disponibile, mostro il modulo:', err);
+  document.getElementById('menu-section').style.display = 'none';
+  document.getElementById('form-section').style.display = 'block';
 }
 </script>
 
