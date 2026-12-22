@@ -46,3 +46,11 @@ describe('prompt — codice fiscale sul ricalco solo se non mutuabile', () => {
     expect(regola).not.toMatch(/ricalco sono obbligatori cognome e nome del paziente \(art\. 43 DPR 309\/90\), il codice fiscale no\./);
   });
 });
+
+// Revisione 22/12/2026: la checklist del ricalco deve dire la stessa cosa.
+describe('prompt — voce 4 dei requisiti del ricalco', () => {
+  it('cognome e nome; codice fiscale obbligatorio se a carico del SSN', () => {
+    const voce4 = (html.match(/\n4\. Cognome e nome del PAZIENTE[^\n]*/) || [''])[0];
+    expect(voce4).toMatch(/codice fiscale[^\n]*a carico del SSN/);
+  });
+});
