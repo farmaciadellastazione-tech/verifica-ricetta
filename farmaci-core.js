@@ -124,7 +124,7 @@ function farmaciSezioneStupefacenti(principi, regimi) {
     const post2009 = _farContiene(pp, _FAR_SEZ_D_POST_2009);
     const r = esito('D', post2009);
     r.testo += post2009
-      ? ' Sostanza entrata in sez. D dopo il 15/06/2009: su ricetta bianca documento del ritirante e copia conservata 2 anni; su ricetta SSN o a ricalco no (art. 45 c. 6-bis DPR 309/90).'
+      ? ' Sostanza entrata in sez. D dopo il 15/06/2009: su ricetta bianca documento del ritirante e conservazione 2 anni; su ricetta SSN niente documento (art. 45 c. 6-bis DPR 309/90).'
       : ' Niente documento del ritirante (sostanza in sez. D prima del 15/06/2009); conservazione 6 mesi.';
     return r;
   }
@@ -542,10 +542,11 @@ function _farAdempimentiStupefacente(s) {
     ];
     if (s.documento) {
       // art. 45 c. 6-bis: "limitatamente alle ricette diverse da quella di cui al DM
-      // 10 marzo 2006 o da quella del SSN" (come nel prompt della verifica)
+      // 10 marzo 2006 o da quella del SSN" (come nel prompt della verifica). Il
+      // modulo a ricalco ha una regola sua (documento sempre): non va detto "niente".
       out.push(a('Su ricetta bianca: chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento (sostanza entrata in sez. D dopo il 15/06/2009).', F.art45c6bis));
-      out.push(a('Su ricetta bianca: conservare copia della ricetta per 2 anni dalla data di spedizione.', F.art45c6bis));
-      out.push(a('Su ricetta SSN o a ricalco: niente documento di chi ritira e niente copia da conservare 2 anni (art. 45 c. 6-bis).', F.art45c6bis, 'nota'));
+      out.push(a('Su ricetta bianca: conservare la ricetta per 2 anni dalla data di spedizione.', F.art45c6bis));
+      out.push(a('Su ricetta SSN: niente documento di chi ritira (art. 45 c. 6-bis).', F.art45c6bis, 'nota'));
     } else {
       out.push(a('Conservare la ricetta 6 mesi dalla data di spedizione.', F.federfarma));
       out.push(a('Niente documento di chi ritira (sostanza in sez. D da prima del 15/06/2009).', F.art45c6bis, 'nota'));

@@ -102,3 +102,25 @@ describe('prompt — limitative e consegna frazionata (come in "Che ricetta serv
     expect(html).toMatch(/CONSEGNA RIDOTTA O FRAZIONATA[^\n]*annot[^\n]*medico[^\n]*10-bis/);
   });
 });
+
+// Revisione 22/12/2026: il modulo a ricalco ha una regola sua (documento sempre,
+// DM 10/03/2006): l'esclusione dell'art. 45 c. 6-bis non significa "niente
+// documento". Sulla bianca RNR la farmacia trattiene l'originale.
+describe('revisione — ricalco e conservazione sez. D dopo il 2009', () => {
+  it('"Che ricetta serve?" non dice mai che sul ricalco il documento non serve', () => {
+    const t = farmaciAdempimenti(tramadolo()).map(a => a.testo).join(' | ');
+    expect(t).not.toMatch(/ricalco[^|]*niente documento/i);
+    expect(farmaciSezioneStupefacenti(['TRAMADOLO CLORIDRATO'], ['RNR']).testo).not.toMatch(/ricalco no/);
+  });
+
+  it('su ricetta bianca si conserva la ricetta (non una copia) per 2 anni', () => {
+    const c = trova(farmaciAdempimenti(tramadolo()), /2 anni/);
+    expect(c.testo).toMatch(/^Su ricetta bianca: conservare la ricetta per 2 anni/);
+  });
+
+  it('prompt: il riepilogo della sez. D non esclude il documento sul ricalco', () => {
+    const riga = (html.match(/\* Sezione D = [^\n]*/) || [''])[0];
+    expect(riga).not.toMatch(/ricalco niente documento/);
+    expect(riga).toMatch(/ricalco[^.;]*documento sempre/);
+  });
+});
