@@ -99,3 +99,38 @@ describe('avviso del modulo aggiornato dopo verifica e annullamento', () => {
     expect(corpo('annullaVerificaFofi')).toMatch(/cercaFOFI\(\)/);
   });
 });
+
+// Revisione 22/12/2026
+describe('revisione: SOSPETTA_FALSA solo se la FOFI era nel prompt', () => {
+  it('FOFI non nel prompt (analisi con la sola foto): SOSPETTA_FALSA resta, viene da altri segni', () => {
+    const con = integraFOFI(base('SOSPETTA_FALSA'), { voci, totale: 1 });
+    const r = fofiVerificata(con, { ...opz('SOSPETTA_FALSA'), fofiNelPrompt: false });
+    expect(r.verdetto).toBe('SOSPETTA_FALSA');
+    expect(r.controlli.find(x => /FOFI/.test(x.campo)).stato).toBe('ok');
+  });
+  it('FOFI nel prompt: scende ad ATTENZIONE', () => {
+    const con = integraFOFI(base('SOSPETTA_FALSA'), { voci, totale: 1 });
+    expect(fofiVerificata(con, { ...opz('SOSPETTA_FALSA'), fofiNelPrompt: true }).verdetto).toBe('ATTENZIONE');
+  });
+  it('analizza registra se il prompt conteneva la FOFI', () => {
+    expect(corpo('analizza')).toMatch(/fofiNelPrompt/);
+  });
+});
+
+describe('revisione: la verifica usa le corrispondenze fotografate a fine analisi', () => {
+  it('fofiEsito salva chiavi, voci e totale; verifica e annullamento usano quelli', () => {
+    expect(corpo('analizza')).toMatch(/fofiEsito = [^;]*chiavi: \[\.\.\.fofiChiavi\]/);
+    expect(corpo('verificaFofi')).toMatch(/fofiEsito\.chiavi/);
+    expect(corpo('verificaFofi')).not.toMatch(/fofiChiavi\.forEach/);
+    expect(corpo('annullaVerificaFofi')).toMatch(/fofiEsito\.chiavi/);
+    expect(corpo('opzioniVerificaFofi')).toMatch(/fofiEsito\.voci/);
+  });
+});
+
+describe('revisione: fofi-match.js vecchio in cache non blocca l\'avviso FOFI', () => {
+  it('le funzioni nuove si chiamano solo se esistono', () => {
+    expect(corpo('cercaFOFI')).toMatch(/typeof chiaveFofi === 'function'/);
+    expect(html).toMatch(/function fofiGiaVerificate\([^)]*\) \{[\s\S]*?typeof tutteVerificate === 'function'/);
+    expect(corpo('cercaFOFI')).not.toMatch(/tutteVerificate\(/);
+  });
+});

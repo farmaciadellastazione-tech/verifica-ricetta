@@ -572,7 +572,8 @@ let fofiDatiFoto = [];  // medico + farmaci letti da Gemini sulla foto: entrano 
 let fofiChiavi = [];           // chiavi di TUTTE le corrispondenze attuali (chiaveFofi)
 let fofiVerificate = new Set(); // chiavi gia' verificate in questa verifica
 let fofiOraVerifica = '';       // HH:MM della verifica, nella nota del controllo
-let fofiEsito = null;           // { conFofi, verdettoPrima }: per verificare e annullare
+let fofiEsito = null;           // { conFofi, verdettoPrima, fofiNelPrompt, chiavi, voci, totale }: corrispondenze
+                                // fotografate a fine analisi, per verificare e annullare
 
 // Singolare se n è 1, altrimenti plurale ("1 segnalazione", "2 segnalazioni").
 // Locale a index.html apposta: il banner FOFI non deve dipendere da una funzione
@@ -930,7 +931,8 @@ function cercaFOFI() {
   const trovate = cercaVoci([medico, farmaco, ...fofiDatiFoto], FOFI_DB, Infinity);
   fofiHits = trovate.voci.slice(0, 5);
   fofiTotale = trovate.totale;
-  fofiChiavi = trovate.voci.map(v => chiaveFofi(v.rec));
+  // typeof: il service worker puo' servire un fofi-match.js vecchio (vedi plurale)
+  fofiChiavi = typeof chiaveFofi === 'function' ? trovate.voci.map(v => chiaveFofi(v.rec)) : [];
 
   // Token "lunghi" (>=4) per il match a parola intera dei live indicator
   // (solo sui campi digitati: indicano il campo che sta scrivendo).
@@ -978,7 +980,7 @@ function cercaFOFI() {
           <div class="fofi-match-tx">${escHtml(h.rec.tx.substring(0, 220))}${h.rec.tx.length > 220 ? '…' : ''}</div>
         </div>`;
       }).join('') + altre +
-      (tutteVerificate(fofiChiavi, fofiVerificate) ? `<div class="fofi-match-tx" style="margin-top:6px;color:#3B6D11;font-weight:600;">✓ Già verificate dal farmacista in questa verifica: non corrispondono.</div>` : '');
+      (fofiGiaVerificate(fofiChiavi) ? `<div class="fofi-match-tx" style="margin-top:6px;color:#3B6D11;font-weight:600;">✓ Già verificate dal farmacista in questa verifica: non corrispondono.</div>` : '');
   } else {
     alertDiv.classList.remove('show');
   }
@@ -1504,6 +1506,7 @@ async function analizza() {
 
   // Ordine: istruzioni fisse → immagini → dati di questa ricetta (vedi buildPrompt).
   const prompt = buildPrompt();
+  const fofiNelPrompt = fofiHits.length > 0; // buildPrompt vi include le segnalazioni FOFI
   const parts = [{ text: prompt.fisso }];
   images.forEach(img => parts.push({ inline_data: { mime_type: img.mime, data: img.base64 } }));
   // Le righe della foto precedente valgono solo per "Correggi e riverifica": una
@@ -1591,10 +1594,12 @@ async function analizza() {
     if (images.length) righeDaFoto = datiRighe;
     result = { ...result, ...datiRighe };
     correzioneInCorso = false; // azzerato a fine analisi riuscita e anche in caso di errore (vedi catch)
-    fofiEsito = fofiTotale ? { conFofi: result, verdettoPrima } : null;
+    fofiEsito = fofiTotale ? { conFofi: result, verdettoPrima, fofiNelPrompt, chiavi: [...fofiChiavi], voci: fofiHits, totale: fofiTotale } : null;
     // "Correggi e riverifica": le corrispondenze gia' verificate restano verificate;
     // una nuova corrispondenza riapre l'avviso.
-    if (fofiEsito && tutteVerificate(fofiChiavi, fofiVerificate)) result = fofiVerificata(result, opzioniVerificaFofi());
+    // (qui fofiChiavi coincide con fofiEsito.chiavi; typeof: fofi-match.js vecchio in cache)
+    if (fofiEsito && typeof tutteVerificate === 'function' && typeof fofiVerificata === 'function' &&
+        tutteVerificate(fofiChiavi, fofiVerificate)) result = fofiVerificata(result, opzioniVerificaFofi());
     mostraRisultati(result);
     // Con esito positivo la foto non serve piu': liberala subito dalla memoria
     // (su iOS l'accumulo di immagini blocca la PWA). Con problemi resta, cosi'
@@ -1695,9 +1700,10 @@ function mostraRisultati(r) {
     <ul class="azioni-list">${tutteAzioni}</ul>
   </div>` : '';
 
-  const fofiOk = fofiEsito && tutteVerificate(fofiChiavi, fofiVerificate);
-  const fofiElenco = `${fofiHits.map(h=>escHtml(fofiRiferimento(h.rec))).join(', ')}${fofiTotale > fofiHits.length ? ` e altre ${fofiTotale - fofiHits.length}` : ''}`;
-  const fofiBanner = !(fofiHits.length > 0) ? '' : fofiOk
+  const fofiOk = fofiEsito && fofiGiaVerificate(fofiEsito.chiavi);
+  const fh = fofiEsito ? fofiEsito.voci : fofiHits, ft = fofiEsito ? fofiEsito.totale : fofiTotale;
+  const fofiElenco = `${fh.map(h=>escHtml(fofiRiferimento(h.rec))).join(', ')}${ft > fh.length ? ` e altre ${ft - fh.length}` : ''}`;
+  const fofiBanner = !(fh.length > 0) ? '' : fofiOk
     ? `<div style="margin:0 16px 14px;padding:10px 14px;background:#EAF3DE;border:1px solid #B5D88F;border-radius:8px;font-size:14px;color:#27500A;">
     <strong>✓ Segnalazione FOFI verificata dal farmacista${fofiOraVerifica ? ` alle ${fofiOraVerifica}` : ''}</strong>: non corrisponde a ${fofiElenco}.
     <div class="print-hide" style="margin-top:6px;">${linkBancaDatiFOFI()} <button type="button" class="fofi-link" onclick="annullaVerificaFofi()">↺ Annulla</button></div>
@@ -1705,7 +1711,7 @@ function mostraRisultati(r) {
     : `<div style="margin:0 16px 14px;padding:10px 14px;background:#FFF0F0;border:1px solid #F7C1C1;border-radius:8px;font-size:14px;color:#791F1F;">
     <strong>🚨 ${fofiTotale} ${plurale(fofiTotale, 'corrispondenza', 'corrispondenze')} nella banca dati FOFI 2025-2026</strong> — ${fofiElenco}<br>
     ${linkBancaDatiFOFI()}
-    ${fofiEsito ? `<div class="print-hide" style="margin-top:6px;font-size:13px;">Controllata la segnalazione e la ricetta non c'entra? <button type="button" class="fofi-link" onclick="verificaFofi()">✓ Ho verificato: non corrisponde</button></div>` : ''}
+    ${fofiEsito && fofiEsito.chiavi.length && typeof fofiVerificata === 'function' ? `<div class="print-hide" style="margin-top:6px;font-size:13px;">Controllata la segnalazione e la ricetta non c'entra? <button type="button" class="fofi-link" onclick="verificaFofi()">✓ Ho verificato: non corrisponde</button></div>` : ''}
   </div>`;
 
   const stileCanale = {
@@ -2057,15 +2063,24 @@ function clearSessione() {
 
 // ─── Segnalazione FOFI verificata dal farmacista ─────────────────────
 // Vale solo per gli avvisi FOFI (vedi fofiVerificata in fofi-match.js).
+// Usa solo le corrispondenze fotografate a fine analisi (fofiEsito), non quelle
+// attuali del modulo.
 function opzioniVerificaFofi() {
-  const riferimenti = fofiHits.map(h => fofiRiferimento(h.rec)).join(', ') +
-    (fofiTotale > fofiHits.length ? ` e altre ${fofiTotale - fofiHits.length}` : '');
-  return { verdettoPrima: fofiEsito && fofiEsito.verdettoPrima, riferimenti, ora: fofiOraVerifica };
+  const voci = fofiEsito.voci, totale = fofiEsito.totale;
+  const { verdettoPrima, fofiNelPrompt } = fofiEsito;
+  const riferimenti = voci.map(h => fofiRiferimento(h.rec)).join(', ') +
+    (totale > voci.length ? ` e altre ${totale - voci.length}` : '');
+  return { verdettoPrima, riferimenti, ora: fofiOraVerifica, fofiNelPrompt };
+}
+
+// Vero se le chiavi date sono tutte gia' verificate (falso con un fofi-match.js vecchio).
+function fofiGiaVerificate(chiavi) {
+  return typeof tutteVerificate === 'function' && tutteVerificate(chiavi, fofiVerificate);
 }
 
 function verificaFofi() {
   if (!fofiEsito) return;
-  fofiChiavi.forEach(k => fofiVerificate.add(k));
+  fofiEsito.chiavi.forEach(k => fofiVerificate.add(k));
   fofiOraVerifica = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
   cercaFOFI(); // ridisegna l'avviso del modulo ("Già verificate")
   mostraRisultati(fofiVerificata(fofiEsito.conFofi, opzioniVerificaFofi()));
@@ -2075,7 +2090,7 @@ function verificaFofi() {
 
 function annullaVerificaFofi() {
   if (!fofiEsito) return;
-  fofiChiavi.forEach(k => fofiVerificate.delete(k));
+  fofiEsito.chiavi.forEach(k => fofiVerificate.delete(k));
   fofiOraVerifica = '';
   cercaFOFI();
   mostraRisultati(fofiEsito.conFofi);

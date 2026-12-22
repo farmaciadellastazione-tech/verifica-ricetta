@@ -146,7 +146,10 @@ function tutteVerificate(chiavi, verificate) {
   return (chiavi || []).length > 0 && chiavi.every(k => verificate.has(k));
 }
 
-function fofiVerificata(risultato, { verdettoPrima, riferimenti, ora }) {
+// fofiNelPrompt: il prompt conteneva le segnalazioni FOFI (corrispondenze gia'
+// presenti prima dell'analisi). Solo allora SOSPETTA_FALSA puo' venire dalla
+// FOFI; se il prompt non le conteneva, viene da altri segni e resta.
+function fofiVerificata(risultato, { verdettoPrima, riferimenti, ora, fofiNelPrompt = true }) {
   const r = { ...risultato };
   const senzaFofi = a => (a || []).filter(x => !/fofi/i.test(String(x)));
   r.controlli = (r.controlli || []).map(c => c.stato === 'fofi'
@@ -154,7 +157,9 @@ function fofiVerificata(risultato, { verdettoPrima, riferimenti, ora }) {
     : c);
   r.azioni_richieste = senzaFofi(r.azioni_richieste);
   r.azioni_urgenti = senzaFofi(r.azioni_urgenti);
-  if (verdettoPrima === 'SOSPETTA_FALSA') {
+  if (verdettoPrima === 'SOSPETTA_FALSA' && !fofiNelPrompt) {
+    r.verdetto = 'SOSPETTA_FALSA';
+  } else if (verdettoPrima === 'SOSPETTA_FALSA') {
     r.verdetto = 'ATTENZIONE';
     r.azioni_richieste = ['Era giudicata sospetta anche per la corrispondenza FOFI: controllare gli altri elementi segnalati (timbro, firma, dati)', ...r.azioni_richieste];
   } else if (verdettoPrima) {
