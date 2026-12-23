@@ -16,7 +16,7 @@ const { farmaciAdempimenti, farmaciRicetta, farmaciClasse } = globalThis;
 
 describe('ricetta SSN ripetibile per cronici: non considerata', () => {
   it('prompt: niente "ripetibile per pazienti cronici" ne\' "ripetibile cronici" nelle regole di validita\'', () => {
-    const righe = html.split('\n').filter(r => !/^- Nota 99\b/.test(r));
+    const righe = html.split('\n');
     expect(righe.filter(r => /ripetibile (per pazienti )?cronici/i.test(r))).toEqual([]);
   });
   it('Che ricetta serve?: la validita\' SSN non cita i cronici', () => {
