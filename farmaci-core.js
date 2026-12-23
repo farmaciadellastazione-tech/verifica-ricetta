@@ -327,7 +327,14 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
   // Isotretinoina per uso sistemico (non le forme topiche): programma AIFA, 7 giorni
   const isotretinoina = _farContiene(prodotto.principi, ['isotretinoin'])
     && /capsul|compress|oral/.test(_farTesto(`${prodotto.forma} ${prodotto.formaFarmaceutica || ''}`));
-  return { ricetta, regimi, classe, pt: conf.pt, stupefacente, dpc: dpcEsito, ...(isotretinoina ? { isotretinoina: true } : {}) };
+  // Alprostadil intracavernoso in flaconcino (Caverject 10/20 mcg/ml): dichiarazione del
+  // medico sulla ricetta; l'RCP delle cartucce a doppia camera non la prevede
+  const dichiarazioneInformazioni = _farContiene(prodotto.principi, ['alprostadil'])
+    && /iniettabil/.test(_farTesto(`${prodotto.forma} ${prodotto.formaFarmaceutica || ''}`))
+    && !/cartucc/.test(_farTesto(conf.descrizione || ''));
+  return { ricetta, regimi, classe, pt: conf.pt, stupefacente, dpc: dpcEsito,
+    ...(isotretinoina ? { isotretinoina: true } : {}),
+    ...(dichiarazioneInformazioni ? { dichiarazioneInformazioni: true } : {}) };
 }
 
 // Testo DPC per l'utente (regione = nome dell'elenco, es. 'Liguria').
@@ -353,7 +360,7 @@ function farmaciRaggruppa(prodotto, dpc) {
   const gruppi = new Map();
   for (const c of daMostrare) {
     const esito = farmaciEsitoConfezione(c, prodotto, dpc);
-    const chiave = JSON.stringify([c.regimi, esito.classe.codice, esito.pt, esito.stupefacente && esito.stupefacente.sezione, esito.dpc]);
+    const chiave = JSON.stringify([c.regimi, esito.classe.codice, esito.pt, esito.stupefacente && esito.stupefacente.sezione, esito.dpc, !!esito.dichiarazioneInformazioni]);
     if (!gruppi.has(chiave)) gruppi.set(chiave, { chiave, esito, confezioni: [] });
     gruppi.get(chiave).confezioni.push(c);
   }
@@ -528,6 +535,8 @@ const _FAR_FONTI = {
   art43c4bis: 'art. 43 c. 4-bis DPR 309/90 (L. 38/2010)',
   om2009: 'art. 45 c. 6-bis DPR 309/90; O.M. 16/6/2009 e 8/10/2009',
   // isotretinoina sistemica (scheda UFI Isotretinoina DIFA, 23/12/2026)
+  // Caverject in flaconcino (non le cartucce): RCP par. 4.2 (testo AIFA dal 07/11/2026)
+  caverject: 'RCP Caverject 10 e 20 microgrammi/ml, par. 4.2 (testo AIFA disponibile dal 07/11/2026)',
   isotretinoina: 'Nota informativa AIFA 03/2009 (modulo di prescrizione, GU 43/2009); programma di prevenzione del rischio teratogeno (GU 261/2005)',
   documentoRicalco: 'DM 10/03/2006; riepilogo Federfarma stupefacenti',
   art45c3: 'art. 45 c. 3 DPR 309/90',
@@ -651,6 +660,7 @@ function farmaciAdempimenti(esito) {
   const s = esito.stupefacente;
   const regolarita = _farRegolarita(codici, s);
   if (regolarita) out.push(regolarita);
+  if (esito.dichiarazioneInformazioni) out.push(a('Sulla ricetta il medico deve dichiarare di aver fornito al paziente tutte le informazioni sulle dosi, sugli effetti collaterali e sulle modalità tecniche per un uso informato del prodotto; se manca, chiedere al medico di integrarla.', F.caverject));
   // Solo ricetta bianca: sulla ricetta SSN c'e' la fustella (come nel modulo di index.html)
   const prezzo = a('Su ricetta bianca, alla spedizione annotare il prezzo praticato.', F.prezzo, 'buona-pratica');
   const perSezione = s && s.sezione ? _farAdempimentiStupefacente(s, esito.classe) : null;
