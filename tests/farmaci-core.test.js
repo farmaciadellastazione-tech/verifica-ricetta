@@ -127,10 +127,12 @@ describe('sezione stupefacenti (Tabella dei medicinali, DPR 309/90)', () => {
     expect(g.esito.stupefacente).toMatchObject({ sezione: 'A', documento: true });
   });
 
-  it('MS Contin (morfina orale, RNR): sez. D senza documento del ritirante', () => {
+  // Aggiornato il 23/12/2026 su ok dell'utente: la morfina orale e' transitata in sez. D
+  // con l'O.M. 16/6/2009 (c. 1-bis lett. e, O.M. 8/10/2009) -> documento sulla bianca, 2 anni.
+  it('MS Contin (morfina orale, RNR): sez. D dopo il 15/6/2009, documento del ritirante sulla bianca', () => {
     const [g] = esito('ms-contin', '30 mg');
-    expect(g.esito.stupefacente).toMatchObject({ sezione: 'D', documento: false });
-    expect(g.esito.stupefacente.testo).toMatch(/6 mesi/);
+    expect(g.esito.stupefacente).toMatchObject({ sezione: 'D', documento: true });
+    expect(g.esito.stupefacente.testo).toMatch(/2 anni/);
   });
 
   it('Xanax (alprazolam, RR): sez. E, max 3 erogazioni', () => {
@@ -509,8 +511,10 @@ describe('adempimenti del farmacista', () => {
     expect(t).toMatch(/[Nn]iente documento/);
   });
 
-  it('sez. D prima del 2009 (MS Contin): ritirare, 6 mesi, niente registro ne\' documento; dematerializzata sul Sistema TS', () => {
-    const aa = adempimenti('ms-contin', '30 mg');
+  // Esempio cambiato il 23/12/2026 su ok dell'utente: MS Contin e' post-2009 (O.M. 16/6/2009);
+  // il Tachidol (codeina 30 mg) e' rimasto in sez. D da prima (scheda UFI).
+  it('sez. D prima del 2009 (Tachidol): ritirare, 6 mesi, niente registro ne\' documento; dematerializzata sul Sistema TS', () => {
+    const aa = adempimenti('tachidol', '500 mg/30 mg COMPRESSA');
     const t = testi(aa);
     expect(t).toMatch(/[Rr]itirare/);
     expect(t).toMatch(/6 mesi/);

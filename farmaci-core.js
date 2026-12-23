@@ -82,9 +82,20 @@ const _FAR_STUPEFACENTI = [
 ];
 const _FAR_SEZ_B = ['oxibat', 'idrossibutirr', 'tetraidrocannabinol', 'dronabinol', 'nabilon', 'nabiximol'];
 const _FAR_SEZ_C = ['fenobarbital', 'barbexaclon', 'pentazocin'];
-// Sostanze entrate in sez. D dopo il 15/06/2009: documento del ritirante anche
-// su RNR (art. 45 c. 6-bis DPR 309/90).
-const _FAR_SEZ_D_POST_2009 = ['tramadol', 'tapentadol', 'remimazolam'];
+// Composizioni entrate in sez. D dopo il 15/06/2009: documento del ritirante sulla
+// ricetta bianca e conservazione 2 anni (art. 45 c. 6-bis DPR 309/90). O.M. 16/6/2009
+// (GU 141) come modificata dall'O.M. 8/10/2009 (GU 246), c. 1-bis: fentanyl,
+// idrocodone, idromorfone, morfina, ossimorfone non parenterali a qualsiasi dose;
+// ossicodone orale oltre 10 mg per unita' (rettale oltre 20 mg); codeina e
+// diidrocodeina oltre 100 mg; buprenorfina transdermica. Poi tramadolo (DL 36/2014),
+// tapentadolo, remimazolam. Conferma: scheda UFI Oxycontin 20 mg (23/12/2026).
+const _FAR_SEZ_D_POST_2009 = ['tramadol', 'tapentadol', 'remimazolam',
+  'fentanil', 'fentanyl', 'idrocodon', 'idromorfon', 'morfin', 'ossimorfon'];
+// Allegato III-bis (terapia del dolore): anche le forme parenterali (sez. A) si
+// possono prescrivere su ricetta SSN, anche dematerializzata, con esenzione TDL01
+// (art. 43 c. 4-bis DPR 309/90; UFI, Contramal fiale, 23/12/2026).
+const _FAR_ALLEGATO_III_BIS = ['buprenorfin', 'codein', 'diidrocodein', 'fentanil', 'fentanyl', 'idrocodon',
+  'idromorfon', 'metadon', 'morfin', 'ossicodon', 'oxicodon', 'ossimorfon', 'tapentadol', 'tramadol'];
 
 function _farTesto(t) {
   return String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -107,7 +118,40 @@ const SEZIONI_STUPEFACENTI = {
 // La sezione dipende dal MEDICINALE (forma/dose), non solo dalla sostanza: la
 // si ricava dal regime AIFA della confezione (ricalco = A; RNR = D; RR = E)
 // salvo GHB/cannabinoidi (B) e barbiturici (C), come nel prompt.
-function farmaciSezioneStupefacenti(principi, regimi) {
+// Dose per unita' (mg) del principio oppioide dalla descrizione AIFA ("20 mg ,325 mg
+// COMPRESSA", "500 mg/30 mg", "10 mg/ml SOLUZIONE"): l'ordine delle dosi non segue
+// quello dei principi, quindi si scartano quelle del paracetamolo (>= 200 mg) e si
+// prende la piu' alta (nel Targin l'ossicodone e' il doppio del naloxone).
+// null se non leggibile. perMl: dose per ml (soluzioni: 2,5% p/v = 25 mg/ml).
+function _farDoseOppioide(pp, forma) {
+  const t = _farTesto(forma);
+  const perMl = /mg\s*\/\s*ml/.test(t);
+  let dosi = [...t.matchAll(/(\d+(?:\.\d+)?)\s*mg(?!\s*\/\s*h)/g)].map(m => parseFloat(m[1]));
+  // Con un altro principio attivo la dose non si attribuisce, salvo paracetamolo e
+  // ibuprofene (dosi da 200 mg in su) e naloxone (dose minore dell'ossicodone)
+  const noti = ['ossicodon', 'oxicodon', 'codein', 'diidrocodein', 'naloxon', 'paracetamol', 'ibuprofen'];
+  if (!pp.every(p => _farContiene([p], noti))) return null;
+  if (_farContiene(pp, ['paracetamol', 'ibuprofen'])) dosi = dosi.filter(d => d < 200);
+  if (!dosi.length) return null;
+  return { dose: Math.max(...dosi), perMl, rettale: /suppost|rettal/.test(t) };
+}
+// true = entrata dopo il 15/6/2009; false = prima; null = dipende dalla dose (non letta)
+function _farSezDPost2009(pp, forma) {
+  if (_farContiene(pp, _FAR_SEZ_D_POST_2009)) return true;
+  const t = _farTesto(forma);
+  if (_farContiene(pp, ['buprenorfin'])) return /transderm|cerott/.test(t);
+  const soglia = (unita, rettale) => {
+    const d = _farDoseOppioide(pp, forma);
+    if (!d) return null;
+    if (d.perMl) return d.dose > 25;
+    return d.dose > (d.rettale ? rettale : unita);
+  };
+  if (_farContiene(pp, ['ossicodon', 'oxicodon'])) return soglia(10, 20);
+  if (_farContiene(pp, ['codein', 'diidrocodein'])) return soglia(100, 100);
+  return false;
+}
+
+function farmaciSezioneStupefacenti(principi, regimi, forma = '') {
   const pp = (principi || []).filter(Boolean);
   const rr = regimi || [];
   if (!pp.length || !_farContiene(pp, _FAR_STUPEFACENTI)) return null;
@@ -117,15 +161,22 @@ function farmaciSezioneStupefacenti(principi, regimi) {
     testo: sezione ? SEZIONI_STUPEFACENTI[sezione]
       : 'Medicinale con sostanza stupefacente o psicotropa: verificare la sezione nella Tabella dei medicinali (DPR 309/90).',
   });
-  if (rr.includes('RMR')) return esito('A', true);
+  if (rr.includes('RMR')) {
+    const r = esito('A', true);
+    r.allegatoIIIbis = _farContiene(pp, _FAR_ALLEGATO_III_BIS);
+    return r;
+  }
   if (_farContiene(pp, _FAR_SEZ_B)) return esito('B', false);
   if (_farContiene(pp, _FAR_SEZ_C)) return esito('C', false);
   if (rr.includes('RNR') || rr.includes('RNRL')) {
-    const post2009 = _farContiene(pp, _FAR_SEZ_D_POST_2009);
+    const post2009 = _farSezDPost2009(pp, forma);
     const r = esito('D', post2009);
-    r.testo += post2009
-      ? ' Sostanza entrata in sez. D dopo il 15/06/2009: su ricetta bianca documento del ritirante e conservazione 2 anni; su ricetta SSN niente documento (art. 45 c. 6-bis DPR 309/90).'
-      : ' Niente documento del ritirante (sostanza in sez. D prima del 15/06/2009); conservazione 6 mesi.';
+    r.allegatoIIIbis = _farContiene(pp, _FAR_ALLEGATO_III_BIS);
+    r.testo += post2009 === true
+      ? ' Composizione entrata in sez. D dopo il 15/06/2009 (O.M. 16/6/2009 e 8/10/2009): su ricetta bianca documento del ritirante e conservazione 2 anni; su ricetta SSN niente documento (art. 45 c. 6-bis DPR 309/90).'
+      : post2009 === false
+        ? ' Niente documento del ritirante (composizione in sez. D prima del 15/06/2009); conservazione 6 mesi.'
+        : ' Documento e conservazione dipendono dalla dose (O.M. 8/10/2009): ossicodone oltre 10 mg per unità (rettale oltre 20 mg), codeina o diidrocodeina oltre 100 mg → su ricetta bianca documento del ritirante e 2 anni; dosi minori → niente documento, 6 mesi.';
     return r;
   }
   if (rr.includes('RR') || rr.includes('RRL')) return esito('E', false);
@@ -258,7 +309,7 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
   const ricetta = farmaciRicetta(conf.regimi);
   const regimi = conf.regimi.map(codice => ({ codice, ...(REGIMI_FORNITURA[codice] || { nome: codice, spiegazione: '' }) }));
   const classe = farmaciClasse(conf.classe, conf.pt);
-  const stupefacente = farmaciSezioneStupefacenti(prodotto.principi, conf.regimi);
+  const stupefacente = farmaciSezioneStupefacenti(prodotto.principi, conf.regimi, `${prodotto.forma} ${prodotto.formaFarmaceutica || ''}`);
   let dpcEsito = null;
   // La DPC riguarda i farmaci di classe A erogati su ricetta SSN.
   if (dpc && classe.codice === 'A' && ricetta.livello !== 'non-vendibile') {
@@ -273,7 +324,10 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
       };
     }
   }
-  return { ricetta, regimi, classe, pt: conf.pt, stupefacente, dpc: dpcEsito };
+  // Isotretinoina per uso sistemico (non le forme topiche): programma AIFA, 7 giorni
+  const isotretinoina = _farContiene(prodotto.principi, ['isotretinoin'])
+    && /capsul|compress|oral/.test(_farTesto(`${prodotto.forma} ${prodotto.formaFarmaceutica || ''}`));
+  return { ricetta, regimi, classe, pt: conf.pt, stupefacente, dpc: dpcEsito, ...(isotretinoina ? { isotretinoina: true } : {}) };
 }
 
 // Testo DPC per l'utente (regione = nome dell'elenco, es. 'Liguria').
@@ -471,6 +525,10 @@ const _FAR_FONTI = {
   art93: 'art. 93 D.Lgs. 219/2006',
   art94: 'art. 94 D.Lgs. 219/2006',
   ricalco: 'art. 43 DPR 309/90; DM 10/03/2006',
+  art43c4bis: 'art. 43 c. 4-bis DPR 309/90 (L. 38/2010)',
+  om2009: 'art. 45 c. 6-bis DPR 309/90; O.M. 16/6/2009 e 8/10/2009',
+  // isotretinoina sistemica (scheda UFI Isotretinoina DIFA, 23/12/2026)
+  isotretinoina: 'Nota informativa AIFA 03/2009 (modulo di prescrizione, GU 43/2009); programma di prevenzione del rischio teratogeno (GU 261/2005)',
   documentoRicalco: 'DM 10/03/2006; riepilogo Federfarma stupefacenti',
   art45c3: 'art. 45 c. 3 DPR 309/90',
   art45c4: 'art. 45 c. 4 DPR 309/90',
@@ -491,7 +549,8 @@ const _FAR_FONTI = {
   // ricetta SSN: validita' e adempimenti di spedizione, come nel prompt della verifica
   ssnValidita: 'disciplina della ricetta SSN (come nella verifica ricetta)',
   ssnSpedizione: 'convenzione farmaceutica nazionale (DPR 371/1998)',
-  regolaritaRNR: 'art. 89 D.Lgs. 219/2006; Guida pratica per il farmacista FOFI',
+  // Tab. 5 FU: norma tecnica della non ripetibile, anche per il numero di confezioni (FCR Informa)
+  regolaritaRNR: 'art. 89 D.Lgs. 219/2006; Tab. 5 Farmacopea Ufficiale; Guida pratica per il farmacista FOFI',
   // Il Consiglio di Stato ha limitato l'obbligo dell'art. 37 alle galeniche
   prezzo: 'buona pratica per le specialità: obbligatorio solo sulle ricette di preparazioni galeniche (art. 37 R.D. 1706/1938; Cons. Stato sent. 5574/2009)',
 };
@@ -506,23 +565,26 @@ function _farRegolarita(codici, s) {
   const nonRipetibile = s && s.sezione && s.sezione !== 'E' ? true : daCodici;
   const dem = ' Sul promemoria dematerializzato la firma è sostituita dal codice fiscale del medico e dal codice di autenticazione.';
   return nonRipetibile
-    ? { testo: 'Controllare la regolarità della ricetta: nome e cognome o codice fiscale del paziente (le sole iniziali se serve riservatezza), medico prescrittore chiaramente indicato, data di redazione e firma del medico.' + dem, fonte: _FAR_FONTI.regolaritaRNR, tipo: 'obbligo' }
+    ? { testo: 'Controllare la regolarità della ricetta: nome e cognome o codice fiscale del paziente (le sole iniziali se serve riservatezza), medico prescrittore chiaramente indicato, medicinale con dosaggio (se ne esiste più di uno), forma farmaceutica, numero di unità per confezione (se ne esiste più di una) e numero di confezioni, data di redazione e firma del medico.' + dem, fonte: _FAR_FONTI.regolaritaRNR, tipo: 'obbligo' }
     : { testo: 'Controllare la regolarità della ricetta: data di redazione (da cui decorre la validità) e firma del medico.' + dem, fonte: _FAR_FONTI.regolaritaRR, tipo: 'obbligo' };
 }
 
-function _farAdempimentiStupefacente(s) {
+function _farAdempimentiStupefacente(s, classe) {
   const F = _FAR_FONTI;
   const a = (testo, fonte, tipo = 'obbligo') => ({ testo, fonte, tipo });
   const dataTimbro = fonte => a('Annotare la data di spedizione e apporre il timbro della farmacia.', fonte);
   const frazionata = a('Consegna ridotta o frazionata (su richiesta del cliente): annotare sulla ricetta le confezioni consegnate e, se la consegna è ridotta, avvisare il medico.', F.art45c10bis);
   const dem = a('Ricetta bianca dematerializzata (ammessa per le sez. B–E dal 23/11/2026): conservazione e annotazioni sul Sistema TS, tramite il gestionale.', F.demStupe, 'nota');
   if (s.sezione === 'A') return [
-    // CF solo se mutuabile (scelta dell'utente del 22/12/2026)
-    a('Controllare la ricetta a ricalco: cognome e nome del paziente (il codice fiscale solo se la ricetta è a carico del SSN), un solo medicinale e al massimo 30 giorni di terapia (allegato III-bis: fino a 2 medicinali o 2 dosaggi).', F.ricalco),
+    // CF solo se mutuabile (scelta dell'utente del 22/12/2026); elementi dell'art. 43 c. 1
+    // come nella scheda UFI (23/12/2026)
+    a('Controllare la ricetta a ricalco: cognome e nome del paziente (il codice fiscale solo se la ricetta è a carico del SSN); dose, posologia e modo di somministrazione; indirizzo e telefono professionali del medico; data, firma e timbro personale del medico; un solo medicinale e al massimo 30 giorni di terapia' + (s.allegatoIIIbis ? ' (allegato III-bis: fino a 2 medicinali o 2 dosaggi).' : '.'), F.ricalco),
+    ...(s.allegatoIIIbis ? [a('Medicinale dell\'allegato III-bis: solo per la terapia del dolore severo, non per il trattamento delle dipendenze, il medico può usare al posto del ricalco la ricetta SSN, anche dematerializzata, con esenzione TDL01.', F.art43c4bis)] : []),
     a('Chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento.', F.documentoRicalco),
     dataTimbro(F.art45c3),
     a('Scaricare la confezione sul registro di entrata e uscita stupefacenti.', F.art60),
-    a('Conservare l\'originale della ricetta 2 anni dall\'ultima registrazione sul registro (ricetta SSN: copia o fotocopia con la data di spedizione).', F.art45c5),
+    // ricalco: la farmacia trattiene la sua copia (UFI, Ritalin 23/12/2026)
+    a('Conservare la copia trattenuta dalla farmacia 2 anni dall\'ultima registrazione sul registro.', F.art45c5),
     a('Consegnare all\'assistito la «copia assistito/prescrittore»; sulla ricetta SSN inviare la «copia SSN».', F.federfarma),
     frazionata,
   ];
@@ -540,16 +602,27 @@ function _farAdempimentiStupefacente(s) {
       a('Ritirare la ricetta (non ripetibile, valida 30 giorni).', F.federfarma),
       dataTimbro(F.federfarma),
     ];
+    // Limite dei 30 giorni: solo ricetta SSN (art. 43 c. 4-bis; art. 45 c. 3-bis);
+    // in regime privato non si applica (UFI, Contramal compresse, 23/12/2026)
+    // righe SSN solo per la classe A (come le altre righe 'ssn')
+    if (s.allegatoIIIbis && classe && classe.codice === 'A') out.push(a('Su ricetta SSN: fino a 2 medicinali diversi o lo stesso medicinale in 2 dosaggi, per non più di 30 giorni di terapia; se la cura prescritta supera i 30 giorni, consegnare le confezioni per 30 giorni e avvisare il medico. Su ricetta bianca il limite dei 30 giorni di terapia non si applica.', F.art43c4bis, 'ssn'));
+    // Bianca: niente limite dei 30 giorni, ma con la posologia si controlla la quantita'
+    // (riepilogo Federfarma stupefacenti; scelta dell'utente del 23/12/2026)
+    if (s.allegatoIIIbis) out.push(a('Su ricetta bianca, se il medico ha indicato la posologia: controllare che la quantità prescritta sia coerente con la posologia e con il foglietto illustrativo; se si sospetta abuso o uso improprio, segnalarlo alle Autorità competenti.', F.federfarma));
     if (s.documento) {
       // art. 45 c. 6-bis: "limitatamente alle ricette diverse da quella di cui al DM
       // 10 marzo 2006 o da quella del SSN" (come nel prompt della verifica). Il
       // modulo a ricalco ha una regola sua (documento sempre): non va detto "niente".
-      out.push(a('Su ricetta bianca: chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento (sostanza entrata in sez. D dopo il 15/06/2009).', F.art45c6bis));
+      out.push(a('Su ricetta bianca: chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento (composizione entrata in sez. D dopo il 15/06/2009).', F.art45c6bis));
       out.push(a('Su ricetta bianca: conservare la ricetta per 2 anni dalla data di spedizione.', F.art45c6bis));
       out.push(a('Su ricetta SSN: niente documento di chi ritira (art. 45 c. 6-bis).', F.art45c6bis, 'nota'));
+    } else if (s.documento === null) {
+      // dose non letta (ossicodone, codeina): le due regole, decide la dose (O.M. 8/10/2009)
+      out.push(a('Su ricetta bianca, se la dose per unità supera la soglia (ossicodone oltre 10 mg, rettale oltre 20 mg; codeina o diidrocodeina oltre 100 mg): chiedere un documento a chi ritira, annotarne gli estremi sulla ricetta e conservarla 2 anni. Su ricetta SSN niente documento.', F.om2009));
+      out.push(a('Con dosi minori: niente documento di chi ritira; conservare la ricetta 6 mesi dalla data di spedizione.', F.om2009));
     } else {
       out.push(a('Conservare la ricetta 6 mesi dalla data di spedizione.', F.federfarma));
-      out.push(a('Niente documento di chi ritira (sostanza in sez. D da prima del 15/06/2009).', F.art45c6bis, 'nota'));
+      out.push(a('Niente documento di chi ritira (composizione in sez. D da prima del 15/06/2009).', F.art45c6bis, 'nota'));
     }
     out.push(a('Niente registro di entrata e uscita (solo sez. A, B e C).', F.art60, 'nota'), frazionata, dem);
     return out;
@@ -580,12 +653,19 @@ function farmaciAdempimenti(esito) {
   if (regolarita) out.push(regolarita);
   // Solo ricetta bianca: sulla ricetta SSN c'e' la fustella (come nel modulo di index.html)
   const prezzo = a('Su ricetta bianca, alla spedizione annotare il prezzo praticato.', F.prezzo, 'buona-pratica');
-  const perSezione = s && s.sezione ? _farAdempimentiStupefacente(s) : null;
+  const perSezione = s && s.sezione ? _farAdempimentiStupefacente(s, esito.classe) : null;
   if (perSezione) {
     out.push(...perSezione, prezzo);
   } else {
     if (s) out.push(a('Medicinale stupefacente: verificare nella Tabella dei medicinali (DPR 309/90) la sezione, da cui dipendono registro, documento di chi ritira e conservazione.', 'DPR 309/90'));
-    if (codici.includes('RNR') || codici.includes('RNRL') || codici.includes('RMR')) {
+    if (esito.isotretinoina) {
+      // Programma di prevenzione del rischio teratogeno: vale su ricetta SSN e bianca
+      out.push(a('Isotretinoina per uso sistemico (ricetta SSN o bianca): la ricetta vale 7 giorni e una sola volta; ritirarla. Se la data di certificazione (test di gravidanza negativo) e quella di prescrizione sono diverse, contattare il medico e contare i 7 giorni dalla meno recente. Le stesse regole di validità valgono per i pazienti maschi.', F.isotretinoina));
+      out.push(a('Sulla ricetta devono esserci posologia, data di certificazione e fabbisogno per al massimo 30 giorni di terapia (mg/die).', F.isotretinoina));
+      out.push(a('La prima prescrizione la fa il dermatologo con il modulo AIFA; le successive anche il medico di medicina generale.', F.isotretinoina));
+      out.push(a('Dispensare una nuova confezione solo con una nuova ricetta; niente richieste per telefono, fax o in via informatica; il paziente riconsegna le capsule non utilizzate a fine terapia.', F.isotretinoina));
+      out.push(a('Conservarla 6 mesi, se non va al SSN per il rimborso; poi distruggerla in modo che nessuno possa leggerne i dati.', F.art89));
+    } else if (codici.includes('RNR') || codici.includes('RNRL') || codici.includes('RMR')) {
       out.push(a('Ritirare la ricetta: vale 30 giorni (escluso quello di emissione) per una sola erogazione.', F.art89));
       out.push(a('Conservarla 6 mesi, se non va al SSN per il rimborso; poi distruggerla in modo che nessuno possa leggerne i dati.', F.art89));
     } else {
@@ -600,10 +680,17 @@ function farmaciAdempimenti(esito) {
     out.push(a('Ricetta dematerializzata (NRE o NRBE): conservazione e annotazioni sul Sistema TS, tramite il gestionale.', F.dem, 'nota'));
   }
   if (codici.includes('RRL') || codici.includes('RNRL')) {
-    out.push(a('Verificare che il prescrittore sia lo specialista o il centro indicato sulla confezione.', F.art93));
+    // Regime doppio (es. Xarelto: RR nella FANV, RRL nelle altre indicazioni; UFI
+    // 23/12/2026): la limitazione vale solo per alcune indicazioni
+    const doppio = codici.includes('RR') || codici.includes('RNR');
+    out.push(a(doppio
+      ? 'Regime doppio: per alcune indicazioni la ricetta può farla qualsiasi medico; per le altre il prescrittore deve essere lo specialista o il centro indicato (ricetta limitativa). Verificare l\'indicazione e, se è tra quelle limitate, il prescrittore.'
+      : 'Verificare che il prescrittore sia lo specialista o il centro indicato sulla confezione.', F.art93));
   }
   if (esito.classe && esito.classe.codice === 'A') {
-    out.push(a('Su ricetta SSN: vale 30 giorni (escluso quello di emissione) per una sola erogazione, salvo la ricetta ripetibile per pazienti cronici indicata dal medico; la ricetta si trattiene per il rimborso.', F.ssnValidita, 'ssn'));
+    out.push(esito.isotretinoina
+      ? a('Su ricetta SSN: valgono gli stessi 7 giorni e i 30 giorni di terapia; la ricetta si trattiene per il rimborso.', F.isotretinoina, 'ssn')
+      : a('Su ricetta SSN: vale 30 giorni (escluso quello di emissione) per una sola erogazione, salvo la ricetta ripetibile per pazienti cronici indicata dal medico; la ricetta si trattiene per il rimborso.', F.ssnValidita, 'ssn'));
     out.push(a('Su ricetta SSN: il codice fiscale del paziente è obbligatorio.', F.cfSsn, 'ssn'));
     out.push(a('Su ricetta SSN: applicare le fustelle e apporre il timbro della farmacia con la data di spedizione.', F.ssnSpedizione, 'ssn'));
     if (esito.pt) out.push(a('Su ricetta SSN: verificare il piano terapeutico (prescrittore autorizzato e validità).', F.aifaPt, 'ssn'));
