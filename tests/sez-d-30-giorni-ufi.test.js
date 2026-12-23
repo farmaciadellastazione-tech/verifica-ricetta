@@ -65,3 +65,14 @@ describe('ricetta bianca sez. D III-bis: quantità coerente con la posologia', (
     expect(riga).toMatch(/MAI "errore"/);
   });
 });
+
+// UFI, Contramal compresse: "conservazione di una copia della ricetta per 2 anni dalla
+// data di spedizione (se non consegnata all'asl per il rimborso)"; documento "per le SOLE
+// ricette bianche". Dubbio della prova 8 (23/12/2026): su SSN niente fotocopia.
+describe('sez. D dopo il 2009: documento e conservazione 2 anni solo sulla bianca', () => {
+  it('le righe di dettaglio del prompt su tramadolo/tapentadolo escludono la ricetta SSN', () => {
+    const righe = html.split('\n').filter(r => /tapentadolo/.test(r) && /conservazione 2 anni/i.test(r) && /DOCUMENTO/.test(r) && !/MODULO A RICALCO/.test(r));
+    expect(righe.length).toBeGreaterThanOrEqual(2);
+    for (const r of righe) expect(r).toMatch(/su ricetta SSN[^.]*(ASL|niente documento)/i);
+  });
+});
