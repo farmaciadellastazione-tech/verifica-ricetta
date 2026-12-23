@@ -329,7 +329,8 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
     && /capsul|compress|oral/.test(_farTesto(`${prodotto.forma} ${prodotto.formaFarmaceutica || ''}`));
   // Alprostadil intracavernoso in flaconcino (Caverject 10/20 mcg/ml): dichiarazione del
   // medico sulla ricetta; l'RCP delle cartucce a doppia camera non la prevede
-  const dichiarazioneInformazioni = _farContiene(prodotto.principi, ['alprostadil'])
+  const dichiarazioneInformazioni = /caverject/.test(_farTesto(prodotto.nome || ''))
+    && _farContiene(prodotto.principi, ['alprostadil'])
     && /iniettabil/.test(_farTesto(`${prodotto.forma} ${prodotto.formaFarmaceutica || ''}`))
     && !/cartucc/.test(_farTesto(conf.descrizione || ''));
   return { ricetta, regimi, classe, pt: conf.pt, stupefacente, dpc: dpcEsito,

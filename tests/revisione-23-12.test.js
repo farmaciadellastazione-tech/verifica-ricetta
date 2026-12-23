@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import '../dpc-core.js';
 import '../dpc-liguria.js';
 import '../farmaci-core.js';
@@ -62,5 +63,25 @@ describe('confezioni con TDL01 (circ. FF.Lig 0079/2026)', () => {
     expect(c[0].note).toMatch(/6/);
     expect(c[0].note).not.toMatch(/30 giorni di terapia solo su ricettario a ricalco/);
     expect(c[0].note).toMatch(/entro i 30 giorni di terapia/);
+  });
+});
+
+// Seconda revisione del 23/12/2026 (build 197).
+describe('revisione build 197', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  it('prompt: la vecchia riga sull\'alprostadil non chiede più la dichiarazione per tutti', () => {
+    const r = html.split('\n').find(l => l.startsWith('- Alprostadil (Caverject, Viridal)')) || '';
+    expect(r).toMatch(/dichiar/);
+    expect(r).toMatch(/solo[^.]*flaconcino/);
+  });
+  it('Che ricetta serve?: un alprostadil iniettabile che non è Caverject non riceve la dichiarazione', () => {
+    const conf = { aic: '000000000', descrizione: '1 FLACONE + 1 SIRINGA', regimi: ['RNR'], classe: 'C', pt: false };
+    const pr = { nome: 'ALPROSTADIL GENERICO', forma: '20 mcg POLVERE E SOLVENTE PER SOLUZIONE INIETTABILE', formaFarmaceutica: '', principi: ['ALPROSTADIL'] };
+    expect(testi(farmaciAdempimenti(farmaciEsitoConfezione(conf, pr, null)))).not.toMatch(/dichiarare di aver fornito/);
+  });
+  it('prompt: il regime per confezione scatta solo per contraccettivi e terapie a cicli', () => {
+    const r = html.split('\n').find(l => /REGIME PER CONFEZIONE/.test(l)) || '';
+    expect(r).toMatch(/Su ricetta BIANCA di un contraccettivo orale o di una terapia a cicli/);
+    expect(r).not.toMatch(/oppure la confezione o la quantita' non si leggono con certezza/);
   });
 });
