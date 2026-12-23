@@ -114,7 +114,7 @@ function controlliConfezioni({ righe, esenzione } = {}) {
   const limite = es === 'TDL01' ? 6 : es ? 3 : 2;
   if (totale <= limite) return [];
   const regola = es === 'TDL01'
-    ? 'con esenzione TDL01 (oppiacei per terapia del dolore) il limite su ricetta rossa o dematerializzata è 6 (30 giorni di terapia solo su ricettario a ricalco)'
+    ? 'con esenzione TDL01 (oppiacei per terapia del dolore) su ricetta rossa o dematerializzata il limite è 6 confezioni, entro i 30 giorni di terapia (sul ricalco: le confezioni per 30 giorni)'
     : es
       ? `con esenzione ${es} il limite è 3 confezioni e la prescrizione non può superare i 60 giorni di terapia`
       : 'il limite SSN è 2 confezioni per ricetta (3 con esenzione per patologia o malattia rara)';

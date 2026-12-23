@@ -127,6 +127,10 @@ function _farDoseOppioide(pp, forma) {
   const t = _farTesto(forma);
   const perMl = /mg\s*\/\s*ml/.test(t);
   let dosi = [...t.matchAll(/(\d+(?:\.\d+)?)\s*mg(?!\s*\/\s*h)/g)].map(m => parseFloat(m[1]));
+  // Con un altro principio attivo la dose non si attribuisce, salvo paracetamolo e
+  // ibuprofene (dosi da 200 mg in su) e naloxone (dose minore dell'ossicodone)
+  const noti = ['ossicodon', 'oxicodon', 'codein', 'diidrocodein', 'naloxon', 'paracetamol', 'ibuprofen'];
+  if (!pp.every(p => _farContiene([p], noti))) return null;
   if (_farContiene(pp, ['paracetamol', 'ibuprofen'])) dosi = dosi.filter(d => d < 200);
   if (!dosi.length) return null;
   return { dose: Math.max(...dosi), perMl, rettale: /suppost|rettal/.test(t) };
@@ -322,7 +326,7 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
   }
   // Isotretinoina per uso sistemico (non le forme topiche): programma AIFA, 7 giorni
   const isotretinoina = _farContiene(prodotto.principi, ['isotretinoin'])
-    && !/gel|crema|cutane|topic|unguent|schiuma/.test(_farTesto(`${prodotto.forma} ${prodotto.formaFarmaceutica || ''}`));
+    && /capsul|compress|oral/.test(_farTesto(`${prodotto.forma} ${prodotto.formaFarmaceutica || ''}`));
   return { ricetta, regimi, classe, pt: conf.pt, stupefacente, dpc: dpcEsito, ...(isotretinoina ? { isotretinoina: true } : {}) };
 }
 
@@ -565,7 +569,7 @@ function _farRegolarita(codici, s) {
     : { testo: 'Controllare la regolarità della ricetta: data di redazione (da cui decorre la validità) e firma del medico.' + dem, fonte: _FAR_FONTI.regolaritaRR, tipo: 'obbligo' };
 }
 
-function _farAdempimentiStupefacente(s) {
+function _farAdempimentiStupefacente(s, classe) {
   const F = _FAR_FONTI;
   const a = (testo, fonte, tipo = 'obbligo') => ({ testo, fonte, tipo });
   const dataTimbro = fonte => a('Annotare la data di spedizione e apporre il timbro della farmacia.', fonte);
@@ -575,7 +579,7 @@ function _farAdempimentiStupefacente(s) {
     // CF solo se mutuabile (scelta dell'utente del 22/12/2026); elementi dell'art. 43 c. 1
     // come nella scheda UFI (23/12/2026)
     a('Controllare la ricetta a ricalco: cognome e nome del paziente (il codice fiscale solo se la ricetta è a carico del SSN); dose, posologia e modo di somministrazione; indirizzo e telefono professionali del medico; data, firma e timbro personale del medico; un solo medicinale e al massimo 30 giorni di terapia' + (s.allegatoIIIbis ? ' (allegato III-bis: fino a 2 medicinali o 2 dosaggi).' : '.'), F.ricalco),
-    ...(s.allegatoIIIbis ? [a('Medicinale dell\'allegato III-bis (terapia del dolore): al posto del ricalco il medico può usare la ricetta SSN, anche dematerializzata, con esenzione TDL01.', F.art43c4bis)] : []),
+    ...(s.allegatoIIIbis ? [a('Medicinale dell\'allegato III-bis: solo per la terapia del dolore severo, non per il trattamento delle dipendenze, il medico può usare al posto del ricalco la ricetta SSN, anche dematerializzata, con esenzione TDL01.', F.art43c4bis)] : []),
     a('Chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento.', F.documentoRicalco),
     dataTimbro(F.art45c3),
     a('Scaricare la confezione sul registro di entrata e uscita stupefacenti.', F.art60),
@@ -600,7 +604,8 @@ function _farAdempimentiStupefacente(s) {
     ];
     // Limite dei 30 giorni: solo ricetta SSN (art. 43 c. 4-bis; art. 45 c. 3-bis);
     // in regime privato non si applica (UFI, Contramal compresse, 23/12/2026)
-    if (s.allegatoIIIbis) out.push(a('Su ricetta SSN: fino a 2 medicinali diversi o lo stesso medicinale in 2 dosaggi, per non più di 30 giorni di terapia; se la cura prescritta supera i 30 giorni, consegnare le confezioni per 30 giorni e avvisare il medico. Su ricetta bianca il limite dei 30 giorni di terapia non si applica.', F.art43c4bis, 'ssn'));
+    // righe SSN solo per la classe A (come le altre righe 'ssn')
+    if (s.allegatoIIIbis && classe && classe.codice === 'A') out.push(a('Su ricetta SSN: fino a 2 medicinali diversi o lo stesso medicinale in 2 dosaggi, per non più di 30 giorni di terapia; se la cura prescritta supera i 30 giorni, consegnare le confezioni per 30 giorni e avvisare il medico. Su ricetta bianca il limite dei 30 giorni di terapia non si applica.', F.art43c4bis, 'ssn'));
     // Bianca: niente limite dei 30 giorni, ma con la posologia si controlla la quantita'
     // (riepilogo Federfarma stupefacenti; scelta dell'utente del 23/12/2026)
     if (s.allegatoIIIbis) out.push(a('Su ricetta bianca, se il medico ha indicato la posologia: controllare che la quantità prescritta sia coerente con la posologia e con il foglietto illustrativo; se si sospetta abuso o uso improprio, segnalarlo alle Autorità competenti.', F.federfarma));
@@ -648,7 +653,7 @@ function farmaciAdempimenti(esito) {
   if (regolarita) out.push(regolarita);
   // Solo ricetta bianca: sulla ricetta SSN c'e' la fustella (come nel modulo di index.html)
   const prezzo = a('Su ricetta bianca, alla spedizione annotare il prezzo praticato.', F.prezzo, 'buona-pratica');
-  const perSezione = s && s.sezione ? _farAdempimentiStupefacente(s) : null;
+  const perSezione = s && s.sezione ? _farAdempimentiStupefacente(s, esito.classe) : null;
   if (perSezione) {
     out.push(...perSezione, prezzo);
   } else {
