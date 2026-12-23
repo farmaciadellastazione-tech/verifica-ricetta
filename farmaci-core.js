@@ -712,7 +712,7 @@ function farmaciAdempimenti(esito) {
       ? a('Su ricetta SSN: per le donne in età fertile valgono gli stessi 7 giorni e i 30 giorni di terapia; la ricetta si trattiene per il rimborso.', F.acitretina, 'ssn')
       : esito.isotretinoina
       ? a('Su ricetta SSN: valgono gli stessi 7 giorni e i 30 giorni di terapia; la ricetta si trattiene per il rimborso.', F.isotretinoina, 'ssn')
-      : a('Su ricetta SSN: vale 30 giorni (escluso quello di emissione) per una sola erogazione, salvo la ricetta ripetibile per pazienti cronici indicata dal medico; la ricetta si trattiene per il rimborso.', F.ssnValidita, 'ssn'));
+      : a('Su ricetta SSN: vale 30 giorni (escluso quello di emissione) per una sola erogazione; la ricetta si trattiene per il rimborso.', F.ssnValidita, 'ssn'));
     out.push(a('Su ricetta SSN: il codice fiscale del paziente è obbligatorio.', F.cfSsn, 'ssn'));
     out.push(a('Su ricetta SSN: applicare le fustelle e apporre il timbro della farmacia con la data di spedizione.', F.ssnSpedizione, 'ssn'));
     if (esito.pt) out.push(a('Su ricetta SSN: verificare il piano terapeutico (prescrittore autorizzato e validità).', F.aifaPt, 'ssn'));

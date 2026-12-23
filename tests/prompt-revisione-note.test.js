@@ -57,9 +57,14 @@ describe('elenco specialista/PT: anticoagulanti e antidiabetici del MMG', () => 
 });
 
 describe('Nota 99: regole di validita\' SSN, non quelle della bianca', () => {
-  it('la riga richiama 6 mesi e 11 erogazioni del ripetibile SSN', () => {
+  // Aggiornato il 23/12/2026 con l'ok del farmacista: la ricetta SSN ripetibile per i
+  // cronici (art. 62 L. 182/2025) non si applica finché manca il decreto attuativo.
+  it('la riga rimanda alla validità SSN (30 giorni), non alla ripetibile bianca né ai cronici', () => {
     const r = righe(html).find(x => /^- Nota 99\b/.test(x));
-    expect(r).toMatch(/11 erogazioni/);
+    expect(r).toMatch(/validita' SSN/);
+    expect(r).toMatch(/30 gg/);
+    expect(r).toMatch(/non le regole della RR bianca/);
+    expect(r).not.toMatch(/11 erogazioni|6 mesi e max/);
   });
 });
 
