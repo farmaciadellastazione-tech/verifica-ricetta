@@ -507,7 +507,7 @@ function _farRegolarita(codici, s) {
   const nonRipetibile = s && s.sezione && s.sezione !== 'E' ? true : daCodici;
   const dem = ' Sul promemoria dematerializzato la firma è sostituita dal codice fiscale del medico e dal codice di autenticazione.';
   return nonRipetibile
-    ? { testo: 'Controllare la regolarità della ricetta: nome e cognome o codice fiscale del paziente (le sole iniziali se serve riservatezza), medico prescrittore chiaramente indicato, medicinale e numero di confezioni, data di redazione e firma del medico.' + dem, fonte: _FAR_FONTI.regolaritaRNR, tipo: 'obbligo' }
+    ? { testo: 'Controllare la regolarità della ricetta: nome e cognome o codice fiscale del paziente (le sole iniziali se serve riservatezza), medico prescrittore chiaramente indicato, medicinale con dosaggio (se ne esiste più di uno), forma farmaceutica, numero di unità per confezione (se ne esiste più di una) e numero di confezioni, data di redazione e firma del medico.' + dem, fonte: _FAR_FONTI.regolaritaRNR, tipo: 'obbligo' }
     : { testo: 'Controllare la regolarità della ricetta: data di redazione (da cui decorre la validità) e firma del medico.' + dem, fonte: _FAR_FONTI.regolaritaRR, tipo: 'obbligo' };
 }
 
