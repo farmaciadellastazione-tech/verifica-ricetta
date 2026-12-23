@@ -320,7 +320,10 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
       };
     }
   }
-  return { ricetta, regimi, classe, pt: conf.pt, stupefacente, dpc: dpcEsito };
+  // Isotretinoina per uso sistemico (non le forme topiche): programma AIFA, 7 giorni
+  const isotretinoina = _farContiene(prodotto.principi, ['isotretinoin'])
+    && !/gel|crema|cutane|topic|unguent|schiuma/.test(_farTesto(`${prodotto.forma} ${prodotto.formaFarmaceutica || ''}`));
+  return { ricetta, regimi, classe, pt: conf.pt, stupefacente, dpc: dpcEsito, ...(isotretinoina ? { isotretinoina: true } : {}) };
 }
 
 // Testo DPC per l'utente (regione = nome dell'elenco, es. 'Liguria').
@@ -520,6 +523,8 @@ const _FAR_FONTI = {
   ricalco: 'art. 43 DPR 309/90; DM 10/03/2006',
   art43c4bis: 'art. 43 c. 4-bis DPR 309/90 (L. 38/2010)',
   om2009: 'art. 45 c. 6-bis DPR 309/90; O.M. 16/6/2009 e 8/10/2009',
+  // isotretinoina sistemica (scheda UFI Isotretinoina DIFA, 23/12/2026)
+  isotretinoina: 'Nota informativa AIFA 03/2009 (modulo di prescrizione, GU 43/2009); programma di prevenzione del rischio teratogeno (GU 261/2005)',
   documentoRicalco: 'DM 10/03/2006; riepilogo Federfarma stupefacenti',
   art45c3: 'art. 45 c. 3 DPR 309/90',
   art45c4: 'art. 45 c. 4 DPR 309/90',
@@ -648,7 +653,14 @@ function farmaciAdempimenti(esito) {
     out.push(...perSezione, prezzo);
   } else {
     if (s) out.push(a('Medicinale stupefacente: verificare nella Tabella dei medicinali (DPR 309/90) la sezione, da cui dipendono registro, documento di chi ritira e conservazione.', 'DPR 309/90'));
-    if (codici.includes('RNR') || codici.includes('RNRL') || codici.includes('RMR')) {
+    if (esito.isotretinoina) {
+      // Programma di prevenzione del rischio teratogeno: vale su ricetta SSN e bianca
+      out.push(a('Isotretinoina per uso sistemico (ricetta SSN o bianca): la ricetta vale 7 giorni e una sola volta; ritirarla. Se la data di certificazione (test di gravidanza negativo) e quella di prescrizione sono diverse, contattare il medico e contare i 7 giorni dalla meno recente. Le stesse regole di validità valgono per i pazienti maschi.', F.isotretinoina));
+      out.push(a('Sulla ricetta devono esserci posologia, data di certificazione e fabbisogno per al massimo 30 giorni di terapia (mg/die).', F.isotretinoina));
+      out.push(a('La prima prescrizione la fa il dermatologo con il modulo AIFA; le successive anche il medico di medicina generale.', F.isotretinoina));
+      out.push(a('Dispensare una nuova confezione solo con una nuova ricetta; niente richieste per telefono, fax o in via informatica; il paziente riconsegna le capsule non utilizzate a fine terapia.', F.isotretinoina));
+      out.push(a('Conservarla 6 mesi, se non va al SSN per il rimborso; poi distruggerla in modo che nessuno possa leggerne i dati.', F.art89));
+    } else if (codici.includes('RNR') || codici.includes('RNRL') || codici.includes('RMR')) {
       out.push(a('Ritirare la ricetta: vale 30 giorni (escluso quello di emissione) per una sola erogazione.', F.art89));
       out.push(a('Conservarla 6 mesi, se non va al SSN per il rimborso; poi distruggerla in modo che nessuno possa leggerne i dati.', F.art89));
     } else {
@@ -671,7 +683,9 @@ function farmaciAdempimenti(esito) {
       : 'Verificare che il prescrittore sia lo specialista o il centro indicato sulla confezione.', F.art93));
   }
   if (esito.classe && esito.classe.codice === 'A') {
-    out.push(a('Su ricetta SSN: vale 30 giorni (escluso quello di emissione) per una sola erogazione, salvo la ricetta ripetibile per pazienti cronici indicata dal medico; la ricetta si trattiene per il rimborso.', F.ssnValidita, 'ssn'));
+    out.push(esito.isotretinoina
+      ? a('Su ricetta SSN: valgono gli stessi 7 giorni e i 30 giorni di terapia; la ricetta si trattiene per il rimborso.', F.isotretinoina, 'ssn')
+      : a('Su ricetta SSN: vale 30 giorni (escluso quello di emissione) per una sola erogazione, salvo la ricetta ripetibile per pazienti cronici indicata dal medico; la ricetta si trattiene per il rimborso.', F.ssnValidita, 'ssn'));
     out.push(a('Su ricetta SSN: il codice fiscale del paziente è obbligatorio.', F.cfSsn, 'ssn'));
     out.push(a('Su ricetta SSN: applicare le fustelle e apporre il timbro della farmacia con la data di spedizione.', F.ssnSpedizione, 'ssn'));
     if (esito.pt) out.push(a('Su ricetta SSN: verificare il piano terapeutico (prescrittore autorizzato e validità).', F.aifaPt, 'ssn'));
