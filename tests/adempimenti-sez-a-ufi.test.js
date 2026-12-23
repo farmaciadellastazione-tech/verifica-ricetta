@@ -38,3 +38,23 @@ describe('sez. A: allegato III-bis anche su ricetta SSN con TDL01 (art. 43 c. 4-
     expect(trova(farmaciAdempimenti(esito(['METILFENIDATO CLORIDRATO'], ['RMR'])), /TDL01/)).toBeFalsy();
   });
 });
+
+// Scheda UFI Ritalin (metilfenidato, sez. A, 23/12/2026): "un solo medicinale per una
+// cura di durata non superiore a 30 giorni"; ricalco in triplice copia, "1 copia
+// trattenuta dal farmacista"; "conservazione di una copia della ricetta per 2 anni
+// dall'ultima registrazione".
+describe('sez. A fuori dall\'allegato III-bis (Ritalin)', () => {
+  it('niente eccezione dei 2 medicinali, che vale solo per l\'allegato III-bis', () => {
+    const t = trova(farmaciAdempimenti(esito(['METILFENIDATO CLORIDRATO'], ['RMR'])), /ricetta a ricalco/).testo;
+    expect(t).toMatch(/un solo medicinale/);
+    expect(t).not.toMatch(/2 medicinali/);
+  });
+  it('allegato III-bis (morfina fiale): l\'eccezione dei 2 medicinali resta', () => {
+    expect(trova(farmaciAdempimenti(esito(['MORFINA CLORIDRATO'], ['RMR'])), /ricetta a ricalco/).testo).toMatch(/2 medicinali/);
+  });
+  it('si conserva la copia trattenuta dal farmacista, non "l\'originale"', () => {
+    const r = trova(farmaciAdempimenti(esito(['METILFENIDATO CLORIDRATO'], ['RMR'])), /2 anni dall'ultima registrazione/);
+    expect(r.testo).toMatch(/copia trattenuta dalla farmacia/);
+    expect(r.testo).not.toMatch(/originale/);
+  });
+});

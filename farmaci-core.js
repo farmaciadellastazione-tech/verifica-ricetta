@@ -569,12 +569,13 @@ function _farAdempimentiStupefacente(s) {
   if (s.sezione === 'A') return [
     // CF solo se mutuabile (scelta dell'utente del 22/12/2026); elementi dell'art. 43 c. 1
     // come nella scheda UFI (23/12/2026)
-    a('Controllare la ricetta a ricalco: cognome e nome del paziente (il codice fiscale solo se la ricetta è a carico del SSN); dose, posologia e modo di somministrazione; indirizzo e telefono professionali del medico; data, firma e timbro personale del medico; un solo medicinale e al massimo 30 giorni di terapia (allegato III-bis: fino a 2 medicinali o 2 dosaggi).', F.ricalco),
+    a('Controllare la ricetta a ricalco: cognome e nome del paziente (il codice fiscale solo se la ricetta è a carico del SSN); dose, posologia e modo di somministrazione; indirizzo e telefono professionali del medico; data, firma e timbro personale del medico; un solo medicinale e al massimo 30 giorni di terapia' + (s.allegatoIIIbis ? ' (allegato III-bis: fino a 2 medicinali o 2 dosaggi).' : '.'), F.ricalco),
     ...(s.allegatoIIIbis ? [a('Medicinale dell\'allegato III-bis (terapia del dolore): al posto del ricalco il medico può usare la ricetta SSN, anche dematerializzata, con esenzione TDL01.', F.art43c4bis)] : []),
     a('Chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento.', F.documentoRicalco),
     dataTimbro(F.art45c3),
     a('Scaricare la confezione sul registro di entrata e uscita stupefacenti.', F.art60),
-    a('Conservare l\'originale della ricetta 2 anni dall\'ultima registrazione sul registro (ricetta SSN: copia o fotocopia con la data di spedizione).', F.art45c5),
+    // ricalco: la farmacia trattiene la sua copia (UFI, Ritalin 23/12/2026)
+    a('Conservare la copia trattenuta dalla farmacia 2 anni dall\'ultima registrazione sul registro.', F.art45c5),
     a('Consegnare all\'assistito la «copia assistito/prescrittore»; sulla ricetta SSN inviare la «copia SSN».', F.federfarma),
     frazionata,
   ];
