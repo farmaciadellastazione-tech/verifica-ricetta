@@ -34,6 +34,15 @@ describe('controllo della regolarità della ricetta', () => {
     expect(aa[0].fonte).toMatch(/art\. 89/);
   });
 
+  // Confronto col gestionale UFI del 23/12/2026 (Aulin, RNR): tra gli elementi
+  // della ricetta c'e' il numero di confezioni, campo fisso anche sul promemoria.
+  it('RNR: tra gli elementi da controllare c\'è il numero di confezioni', () => {
+    const aa = farmaciAdempimenti(esito(['RNR']));
+    expect(aa[0].testo).toMatch(/numero di confezioni/);
+    const sezD = farmaciAdempimenti(esito(['RNR'], farmaciSezioneStupefacenti(['MORFINA SOLFATO'], ['RNR'])));
+    expect(trova(sezD, /regolarità/).testo).toMatch(/numero di confezioni/);
+  });
+
   it('promemoria dematerializzato: al posto della firma codice fiscale del medico e codice di autenticazione', () => {
     expect(farmaciAdempimenti(esito(['RR']))[0].testo).toMatch(/codice di autenticazione/);
   });
