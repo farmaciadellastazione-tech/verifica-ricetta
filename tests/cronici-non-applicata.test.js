@@ -26,3 +26,14 @@ describe('ricetta SSN ripetibile per cronici: non considerata', () => {
     expect(t).not.toMatch(/cronici/);
   });
 });
+
+// Revisione build 198: tolta la ripetibile per i cronici, la regola (1) sulle diciture
+// "RR/ripetibile/N° erogazioni" non deve valere sulla ricetta SSN.
+describe('diciture di ripetibilita\': su SSN non valgono', () => {
+  it('la regola (1) limita "6 mesi, X erogazioni" alla ricetta bianca', () => {
+    const r = html.split('\n').find(x => x.trim().startsWith('(1) diciture esplicite'));
+    expect(r).toBeTruthy();
+    expect(r).toMatch(/solo su ricetta bianca/i);
+    expect(r).toMatch(/SSN[^.]*30 gg[^.]*1 erogazione/);
+  });
+});
