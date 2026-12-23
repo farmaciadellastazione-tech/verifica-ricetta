@@ -334,6 +334,7 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
     && !/cartucc/.test(_farTesto(conf.descrizione || ''));
   return { ricetta, regimi, classe, pt: conf.pt, stupefacente, dpc: dpcEsito,
     ...(isotretinoina ? { isotretinoina: true } : {}),
+    ...(_farContiene(prodotto.principi, ['acitretin']) ? { acitretina: true } : {}),
     ...(dichiarazioneInformazioni ? { dichiarazioneInformazioni: true } : {}) };
 }
 
@@ -537,6 +538,7 @@ const _FAR_FONTI = {
   // isotretinoina sistemica (scheda UFI Isotretinoina DIFA, 23/12/2026)
   // Caverject in flaconcino (non le cartucce): RCP par. 4.2 (testo AIFA dal 07/11/2026)
   caverject: 'RCP Caverject 10 e 20 microgrammi/ml, par. 4.2 (testo AIFA disponibile dal 07/11/2026)',
+  acitretina: 'RCP Neotigason, par. 4.2 "Prescrizione e restrizioni della dispensazione" (testo AIFA disponibile dall\'11/04/2021)',
   isotretinoina: 'Nota informativa AIFA 03/2009 (modulo di prescrizione, GU 43/2009); programma di prevenzione del rischio teratogeno (GU 261/2005)',
   documentoRicalco: 'DM 10/03/2006; riepilogo Federfarma stupefacenti',
   art45c3: 'art. 45 c. 3 DPR 309/90',
@@ -675,6 +677,11 @@ function farmaciAdempimenti(esito) {
       out.push(a('La prima prescrizione la fa il dermatologo con il modulo AIFA; le successive anche il medico di medicina generale.', F.isotretinoina));
       out.push(a('Dispensare una nuova confezione solo con una nuova ricetta; niente richieste per telefono, fax o in via informatica; il paziente riconsegna le capsule non utilizzate a fine terapia.', F.isotretinoina));
       out.push(a('Conservarla 6 mesi, se non va al SSN per il rimborso; poi distruggerla in modo che nessuno possa leggerne i dati.', F.art89));
+    } else if (esito.acitretina) {
+      // RCP Neotigason par. 4.2 (UFI 23/12/2026): i limiti valgono per le donne in eta' fertile
+      out.push(a('Acitretina: per le donne in età fertile la ricetta va spedita entro 7 giorni dalla data di prescrizione e copre al massimo 30 giorni di terapia; per proseguire serve una nuova ricetta. Negli altri casi vale 30 giorni (escluso quello di emissione), una sola erogazione. Ritirare la ricetta.', F.acitretina));
+      out.push(a('Il paziente riconsegna le capsule non utilizzate a fine terapia.', F.acitretina));
+      out.push(a('Conservarla 6 mesi, se non va al SSN per il rimborso; poi distruggerla in modo che nessuno possa leggerne i dati.', F.art89));
     } else if (codici.includes('RNR') || codici.includes('RNRL') || codici.includes('RMR')) {
       out.push(a('Ritirare la ricetta: vale 30 giorni (escluso quello di emissione) per una sola erogazione.', F.art89));
       out.push(a('Conservarla 6 mesi, se non va al SSN per il rimborso; poi distruggerla in modo che nessuno possa leggerne i dati.', F.art89));
@@ -689,7 +696,9 @@ function farmaciAdempimenti(esito) {
     out.push(prezzo);
     out.push(a('Ricetta dematerializzata (NRE o NRBE): conservazione e annotazioni sul Sistema TS, tramite il gestionale.', F.dem, 'nota'));
   }
-  if (codici.includes('RRL') || codici.includes('RNRL')) {
+  if (esito.acitretina) {
+    out.push(a('Prescrizione su diagnosi e piano terapeutico del dermatologo (durata massima 6 mesi); in base al piano terapeutico prescrive anche il medico curante.', F.acitretina));
+  } else if (codici.includes('RRL') || codici.includes('RNRL')) {
     // Regime doppio (es. Xarelto: RR nella FANV, RRL nelle altre indicazioni; UFI
     // 23/12/2026): la limitazione vale solo per alcune indicazioni
     const doppio = codici.includes('RR') || codici.includes('RNR');
@@ -698,7 +707,9 @@ function farmaciAdempimenti(esito) {
       : 'Verificare che il prescrittore sia lo specialista o il centro indicato sulla confezione.', F.art93));
   }
   if (esito.classe && esito.classe.codice === 'A') {
-    out.push(esito.isotretinoina
+    out.push(esito.acitretina
+      ? a('Su ricetta SSN: per le donne in età fertile valgono gli stessi 7 giorni e i 30 giorni di terapia; la ricetta si trattiene per il rimborso.', F.acitretina, 'ssn')
+      : esito.isotretinoina
       ? a('Su ricetta SSN: valgono gli stessi 7 giorni e i 30 giorni di terapia; la ricetta si trattiene per il rimborso.', F.isotretinoina, 'ssn')
       : a('Su ricetta SSN: vale 30 giorni (escluso quello di emissione) per una sola erogazione, salvo la ricetta ripetibile per pazienti cronici indicata dal medico; la ricetta si trattiene per il rimborso.', F.ssnValidita, 'ssn'));
     out.push(a('Su ricetta SSN: il codice fiscale del paziente è obbligatorio.', F.cfSsn, 'ssn'));
