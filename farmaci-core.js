@@ -132,6 +132,7 @@ function farmaciSezioneStupefacenti(principi, regimi) {
   if (rr.includes('RNR') || rr.includes('RNRL')) {
     const post2009 = _farContiene(pp, _FAR_SEZ_D_POST_2009);
     const r = esito('D', post2009);
+    r.allegatoIIIbis = _farContiene(pp, _FAR_ALLEGATO_III_BIS);
     r.testo += post2009
       ? ' Sostanza entrata in sez. D dopo il 15/06/2009: su ricetta bianca documento del ritirante e conservazione 2 anni; su ricetta SSN niente documento (art. 45 c. 6-bis DPR 309/90).'
       : ' Niente documento del ritirante (sostanza in sez. D prima del 15/06/2009); conservazione 6 mesi.';
@@ -553,6 +554,9 @@ function _farAdempimentiStupefacente(s) {
       a('Ritirare la ricetta (non ripetibile, valida 30 giorni).', F.federfarma),
       dataTimbro(F.federfarma),
     ];
+    // Limite dei 30 giorni: solo ricetta SSN (art. 43 c. 4-bis; art. 45 c. 3-bis);
+    // in regime privato non si applica (UFI, Contramal compresse, 23/12/2026)
+    if (s.allegatoIIIbis) out.push(a('Su ricetta SSN: fino a 2 medicinali diversi o lo stesso medicinale in 2 dosaggi, per non più di 30 giorni di terapia; se la cura prescritta supera i 30 giorni, consegnare le confezioni per 30 giorni e avvisare il medico. Su ricetta bianca il limite dei 30 giorni di terapia non si applica.', F.art43c4bis, 'ssn'));
     if (s.documento) {
       // art. 45 c. 6-bis: "limitatamente alle ricette diverse da quella di cui al DM
       // 10 marzo 2006 o da quella del SSN" (come nel prompt della verifica). Il
