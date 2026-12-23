@@ -44,3 +44,24 @@ describe('prompt: limite dei 30 giorni sulla non ripetibile III-bis solo su SSN'
     expect(riga).toMatch(/bianca[^.]*NON si applica/i);
   });
 });
+
+// Riepilogo Federfarma stupefacenti (circ. 280/2014), sez. D: con la posologia, il
+// limite dei 30 giorni si controlla solo sulle ricette SSN; "nel caso in cui si
+// ravvisassero presunte situazioni di abuso o di uso improprio, anche in relazione alla
+// posologia indicata nel foglietto illustrativo [...] occorre segnalare il caso alle
+// Autorita' competenti". Scelta dell'utente del 23/12/2026: aggiungerlo per la bianca.
+describe('ricetta bianca sez. D III-bis: quantità coerente con la posologia', () => {
+  it('Che ricetta serve?: controllo della quantità e segnalazione in caso di sospetto abuso', () => {
+    const r = trova(farmaciAdempimenti(esito(['TRAMADOLO CLORIDRATO'], ['RNR'])), /^Su ricetta bianca[^.]*posologia/);
+    expect(r).toBeTruthy();
+    expect(r.testo).toMatch(/foglietto illustrativo/);
+    expect(r.testo).toMatch(/abuso o uso improprio/);
+    expect(r.testo).toMatch(/Autorità competenti/);
+    expect(r.fonte).toMatch(/Federfarma/);
+  });
+  it('prompt: sulla bianca "attenzione" se la quantità è incoerente con la posologia, mai errore', () => {
+    const riga = html.split('\n').find(r => /RNR dell'allegato III-bis prescritta su ricetta SSN/.test(r));
+    expect(riga).toMatch(/BIANCA[^]*posologia[^]*"attenzione"[^]*Autorita' competenti/);
+    expect(riga).toMatch(/MAI "errore"/);
+  });
+});

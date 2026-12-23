@@ -557,6 +557,9 @@ function _farAdempimentiStupefacente(s) {
     // Limite dei 30 giorni: solo ricetta SSN (art. 43 c. 4-bis; art. 45 c. 3-bis);
     // in regime privato non si applica (UFI, Contramal compresse, 23/12/2026)
     if (s.allegatoIIIbis) out.push(a('Su ricetta SSN: fino a 2 medicinali diversi o lo stesso medicinale in 2 dosaggi, per non più di 30 giorni di terapia; se la cura prescritta supera i 30 giorni, consegnare le confezioni per 30 giorni e avvisare il medico. Su ricetta bianca il limite dei 30 giorni di terapia non si applica.', F.art43c4bis, 'ssn'));
+    // Bianca: niente limite dei 30 giorni, ma con la posologia si controlla la quantita'
+    // (riepilogo Federfarma stupefacenti; scelta dell'utente del 23/12/2026)
+    if (s.allegatoIIIbis) out.push(a('Su ricetta bianca, se il medico ha indicato la posologia: controllare che la quantità prescritta sia coerente con la posologia e con il foglietto illustrativo; se si sospetta abuso o uso improprio, segnalarlo alle Autorità competenti.', F.federfarma));
     if (s.documento) {
       // art. 45 c. 6-bis: "limitatamente alle ricette diverse da quella di cui al DM
       // 10 marzo 2006 o da quella del SSN" (come nel prompt della verifica). Il
