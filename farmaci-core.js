@@ -85,6 +85,11 @@ const _FAR_SEZ_C = ['fenobarbital', 'barbexaclon', 'pentazocin'];
 // Sostanze entrate in sez. D dopo il 15/06/2009: documento del ritirante anche
 // su RNR (art. 45 c. 6-bis DPR 309/90).
 const _FAR_SEZ_D_POST_2009 = ['tramadol', 'tapentadol', 'remimazolam'];
+// Allegato III-bis (terapia del dolore): anche le forme parenterali (sez. A) si
+// possono prescrivere su ricetta SSN, anche dematerializzata, con esenzione TDL01
+// (art. 43 c. 4-bis DPR 309/90; UFI, Contramal fiale, 23/12/2026).
+const _FAR_ALLEGATO_III_BIS = ['buprenorfin', 'codein', 'diidrocodein', 'fentanil', 'fentanyl', 'idrocodon',
+  'idromorfon', 'metadon', 'morfin', 'ossicodon', 'oxicodon', 'ossimorfon', 'tapentadol', 'tramadol'];
 
 function _farTesto(t) {
   return String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -117,7 +122,11 @@ function farmaciSezioneStupefacenti(principi, regimi) {
     testo: sezione ? SEZIONI_STUPEFACENTI[sezione]
       : 'Medicinale con sostanza stupefacente o psicotropa: verificare la sezione nella Tabella dei medicinali (DPR 309/90).',
   });
-  if (rr.includes('RMR')) return esito('A', true);
+  if (rr.includes('RMR')) {
+    const r = esito('A', true);
+    r.allegatoIIIbis = _farContiene(pp, _FAR_ALLEGATO_III_BIS);
+    return r;
+  }
   if (_farContiene(pp, _FAR_SEZ_B)) return esito('B', false);
   if (_farContiene(pp, _FAR_SEZ_C)) return esito('C', false);
   if (rr.includes('RNR') || rr.includes('RNRL')) {
@@ -471,6 +480,7 @@ const _FAR_FONTI = {
   art93: 'art. 93 D.Lgs. 219/2006',
   art94: 'art. 94 D.Lgs. 219/2006',
   ricalco: 'art. 43 DPR 309/90; DM 10/03/2006',
+  art43c4bis: 'art. 43 c. 4-bis DPR 309/90 (L. 38/2010)',
   documentoRicalco: 'DM 10/03/2006; riepilogo Federfarma stupefacenti',
   art45c3: 'art. 45 c. 3 DPR 309/90',
   art45c4: 'art. 45 c. 4 DPR 309/90',
@@ -518,8 +528,10 @@ function _farAdempimentiStupefacente(s) {
   const frazionata = a('Consegna ridotta o frazionata (su richiesta del cliente): annotare sulla ricetta le confezioni consegnate e, se la consegna è ridotta, avvisare il medico.', F.art45c10bis);
   const dem = a('Ricetta bianca dematerializzata (ammessa per le sez. B–E dal 23/11/2026): conservazione e annotazioni sul Sistema TS, tramite il gestionale.', F.demStupe, 'nota');
   if (s.sezione === 'A') return [
-    // CF solo se mutuabile (scelta dell'utente del 22/12/2026)
-    a('Controllare la ricetta a ricalco: cognome e nome del paziente (il codice fiscale solo se la ricetta è a carico del SSN), un solo medicinale e al massimo 30 giorni di terapia (allegato III-bis: fino a 2 medicinali o 2 dosaggi).', F.ricalco),
+    // CF solo se mutuabile (scelta dell'utente del 22/12/2026); elementi dell'art. 43 c. 1
+    // come nella scheda UFI (23/12/2026)
+    a('Controllare la ricetta a ricalco: cognome e nome del paziente (il codice fiscale solo se la ricetta è a carico del SSN); dose, posologia e modo di somministrazione; indirizzo e telefono professionali del medico; data, firma e timbro personale del medico; un solo medicinale e al massimo 30 giorni di terapia (allegato III-bis: fino a 2 medicinali o 2 dosaggi).', F.ricalco),
+    ...(s.allegatoIIIbis ? [a('Medicinale dell\'allegato III-bis (terapia del dolore): al posto del ricalco il medico può usare la ricetta SSN, anche dematerializzata, con esenzione TDL01.', F.art43c4bis)] : []),
     a('Chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento.', F.documentoRicalco),
     dataTimbro(F.art45c3),
     a('Scaricare la confezione sul registro di entrata e uscita stupefacenti.', F.art60),
