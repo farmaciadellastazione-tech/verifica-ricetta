@@ -82,9 +82,15 @@ const _FAR_STUPEFACENTI = [
 ];
 const _FAR_SEZ_B = ['oxibat', 'idrossibutirr', 'tetraidrocannabinol', 'dronabinol', 'nabilon', 'nabiximol'];
 const _FAR_SEZ_C = ['fenobarbital', 'barbexaclon', 'pentazocin'];
-// Sostanze entrate in sez. D dopo il 15/06/2009: documento del ritirante anche
-// su RNR (art. 45 c. 6-bis DPR 309/90).
-const _FAR_SEZ_D_POST_2009 = ['tramadol', 'tapentadol', 'remimazolam'];
+// Composizioni entrate in sez. D dopo il 15/06/2009: documento del ritirante sulla
+// ricetta bianca e conservazione 2 anni (art. 45 c. 6-bis DPR 309/90). O.M. 16/6/2009
+// (GU 141) come modificata dall'O.M. 8/10/2009 (GU 246), c. 1-bis: fentanyl,
+// idrocodone, idromorfone, morfina, ossimorfone non parenterali a qualsiasi dose;
+// ossicodone orale oltre 10 mg per unita' (rettale oltre 20 mg); codeina e
+// diidrocodeina oltre 100 mg; buprenorfina transdermica. Poi tramadolo (DL 36/2014),
+// tapentadolo, remimazolam. Conferma: scheda UFI Oxycontin 20 mg (23/12/2026).
+const _FAR_SEZ_D_POST_2009 = ['tramadol', 'tapentadol', 'remimazolam',
+  'fentanil', 'fentanyl', 'idrocodon', 'idromorfon', 'morfin', 'ossimorfon'];
 // Allegato III-bis (terapia del dolore): anche le forme parenterali (sez. A) si
 // possono prescrivere su ricetta SSN, anche dematerializzata, con esenzione TDL01
 // (art. 43 c. 4-bis DPR 309/90; UFI, Contramal fiale, 23/12/2026).
@@ -112,7 +118,36 @@ const SEZIONI_STUPEFACENTI = {
 // La sezione dipende dal MEDICINALE (forma/dose), non solo dalla sostanza: la
 // si ricava dal regime AIFA della confezione (ricalco = A; RNR = D; RR = E)
 // salvo GHB/cannabinoidi (B) e barbiturici (C), come nel prompt.
-function farmaciSezioneStupefacenti(principi, regimi) {
+// Dose per unita' (mg) del principio oppioide dalla descrizione AIFA ("20 mg ,325 mg
+// COMPRESSA", "500 mg/30 mg", "10 mg/ml SOLUZIONE"): l'ordine delle dosi non segue
+// quello dei principi, quindi si scartano quelle del paracetamolo (>= 200 mg) e si
+// prende la piu' alta (nel Targin l'ossicodone e' il doppio del naloxone).
+// null se non leggibile. perMl: dose per ml (soluzioni: 2,5% p/v = 25 mg/ml).
+function _farDoseOppioide(pp, forma) {
+  const t = _farTesto(forma);
+  const perMl = /mg\s*\/\s*ml/.test(t);
+  let dosi = [...t.matchAll(/(\d+(?:\.\d+)?)\s*mg(?!\s*\/\s*h)/g)].map(m => parseFloat(m[1]));
+  if (_farContiene(pp, ['paracetamol', 'ibuprofen'])) dosi = dosi.filter(d => d < 200);
+  if (!dosi.length) return null;
+  return { dose: Math.max(...dosi), perMl, rettale: /suppost|rettal/.test(t) };
+}
+// true = entrata dopo il 15/6/2009; false = prima; null = dipende dalla dose (non letta)
+function _farSezDPost2009(pp, forma) {
+  if (_farContiene(pp, _FAR_SEZ_D_POST_2009)) return true;
+  const t = _farTesto(forma);
+  if (_farContiene(pp, ['buprenorfin'])) return /transderm|cerott/.test(t);
+  const soglia = (unita, rettale) => {
+    const d = _farDoseOppioide(pp, forma);
+    if (!d) return null;
+    if (d.perMl) return d.dose > 25;
+    return d.dose > (d.rettale ? rettale : unita);
+  };
+  if (_farContiene(pp, ['ossicodon', 'oxicodon'])) return soglia(10, 20);
+  if (_farContiene(pp, ['codein', 'diidrocodein'])) return soglia(100, 100);
+  return false;
+}
+
+function farmaciSezioneStupefacenti(principi, regimi, forma = '') {
   const pp = (principi || []).filter(Boolean);
   const rr = regimi || [];
   if (!pp.length || !_farContiene(pp, _FAR_STUPEFACENTI)) return null;
@@ -130,12 +165,14 @@ function farmaciSezioneStupefacenti(principi, regimi) {
   if (_farContiene(pp, _FAR_SEZ_B)) return esito('B', false);
   if (_farContiene(pp, _FAR_SEZ_C)) return esito('C', false);
   if (rr.includes('RNR') || rr.includes('RNRL')) {
-    const post2009 = _farContiene(pp, _FAR_SEZ_D_POST_2009);
+    const post2009 = _farSezDPost2009(pp, forma);
     const r = esito('D', post2009);
     r.allegatoIIIbis = _farContiene(pp, _FAR_ALLEGATO_III_BIS);
-    r.testo += post2009
-      ? ' Sostanza entrata in sez. D dopo il 15/06/2009: su ricetta bianca documento del ritirante e conservazione 2 anni; su ricetta SSN niente documento (art. 45 c. 6-bis DPR 309/90).'
-      : ' Niente documento del ritirante (sostanza in sez. D prima del 15/06/2009); conservazione 6 mesi.';
+    r.testo += post2009 === true
+      ? ' Composizione entrata in sez. D dopo il 15/06/2009 (O.M. 16/6/2009 e 8/10/2009): su ricetta bianca documento del ritirante e conservazione 2 anni; su ricetta SSN niente documento (art. 45 c. 6-bis DPR 309/90).'
+      : post2009 === false
+        ? ' Niente documento del ritirante (composizione in sez. D prima del 15/06/2009); conservazione 6 mesi.'
+        : ' Documento e conservazione dipendono dalla dose (O.M. 8/10/2009): ossicodone oltre 10 mg per unità (rettale oltre 20 mg), codeina o diidrocodeina oltre 100 mg → su ricetta bianca documento del ritirante e 2 anni; dosi minori → niente documento, 6 mesi.';
     return r;
   }
   if (rr.includes('RR') || rr.includes('RRL')) return esito('E', false);
@@ -268,7 +305,7 @@ function farmaciEsitoConfezione(conf, prodotto, dpc) {
   const ricetta = farmaciRicetta(conf.regimi);
   const regimi = conf.regimi.map(codice => ({ codice, ...(REGIMI_FORNITURA[codice] || { nome: codice, spiegazione: '' }) }));
   const classe = farmaciClasse(conf.classe, conf.pt);
-  const stupefacente = farmaciSezioneStupefacenti(prodotto.principi, conf.regimi);
+  const stupefacente = farmaciSezioneStupefacenti(prodotto.principi, conf.regimi, `${prodotto.forma} ${prodotto.formaFarmaceutica || ''}`);
   let dpcEsito = null;
   // La DPC riguarda i farmaci di classe A erogati su ricetta SSN.
   if (dpc && classe.codice === 'A' && ricetta.livello !== 'non-vendibile') {
@@ -482,6 +519,7 @@ const _FAR_FONTI = {
   art94: 'art. 94 D.Lgs. 219/2006',
   ricalco: 'art. 43 DPR 309/90; DM 10/03/2006',
   art43c4bis: 'art. 43 c. 4-bis DPR 309/90 (L. 38/2010)',
+  om2009: 'art. 45 c. 6-bis DPR 309/90; O.M. 16/6/2009 e 8/10/2009',
   documentoRicalco: 'DM 10/03/2006; riepilogo Federfarma stupefacenti',
   art45c3: 'art. 45 c. 3 DPR 309/90',
   art45c4: 'art. 45 c. 4 DPR 309/90',
@@ -564,12 +602,16 @@ function _farAdempimentiStupefacente(s) {
       // art. 45 c. 6-bis: "limitatamente alle ricette diverse da quella di cui al DM
       // 10 marzo 2006 o da quella del SSN" (come nel prompt della verifica). Il
       // modulo a ricalco ha una regola sua (documento sempre): non va detto "niente".
-      out.push(a('Su ricetta bianca: chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento (sostanza entrata in sez. D dopo il 15/06/2009).', F.art45c6bis));
+      out.push(a('Su ricetta bianca: chiedere un documento di riconoscimento a chi ritira e annotare sulla ricetta nome, cognome ed estremi del documento (composizione entrata in sez. D dopo il 15/06/2009).', F.art45c6bis));
       out.push(a('Su ricetta bianca: conservare la ricetta per 2 anni dalla data di spedizione.', F.art45c6bis));
       out.push(a('Su ricetta SSN: niente documento di chi ritira (art. 45 c. 6-bis).', F.art45c6bis, 'nota'));
+    } else if (s.documento === null) {
+      // dose non letta (ossicodone, codeina): le due regole, decide la dose (O.M. 8/10/2009)
+      out.push(a('Su ricetta bianca, se la dose per unità supera la soglia (ossicodone oltre 10 mg, rettale oltre 20 mg; codeina o diidrocodeina oltre 100 mg): chiedere un documento a chi ritira, annotarne gli estremi sulla ricetta e conservarla 2 anni. Su ricetta SSN niente documento.', F.om2009));
+      out.push(a('Con dosi minori: niente documento di chi ritira; conservare la ricetta 6 mesi dalla data di spedizione.', F.om2009));
     } else {
       out.push(a('Conservare la ricetta 6 mesi dalla data di spedizione.', F.federfarma));
-      out.push(a('Niente documento di chi ritira (sostanza in sez. D da prima del 15/06/2009).', F.art45c6bis, 'nota'));
+      out.push(a('Niente documento di chi ritira (composizione in sez. D da prima del 15/06/2009).', F.art45c6bis, 'nota'));
     }
     out.push(a('Niente registro di entrata e uscita (solo sez. A, B e C).', F.art60, 'nota'), frazionata, dem);
     return out;

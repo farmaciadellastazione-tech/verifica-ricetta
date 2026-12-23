@@ -74,14 +74,16 @@ describe('interfaccia — la dematerializzata non e\' solo SSN', () => {
 
 // Code review 28/11/2026
 describe('review — coerenza del prompt su documento ritirante e scheda stupefacenti', () => {
-  it('buprenorfina transdermica NON e\' tra i farmaci transitati dopo il 15/6/2009 (in III-bis dal 2001)', () => {
-    // le righe che ELENCANO i farmaci post-2009 (la riga NON_VALIDA cita Transtec tra i PRE, giustamente)
+  // Rovesciato il 23/12/2026 su ok dell'utente: O.M. 16/6/2009 c. 1-bis lett. f) (come
+  // modificata dall'O.M. 8/10/2009): la buprenorfina transdermica e' transitata in sez. D
+  // dopo il 15/6/2009 -> documento sulla bianca.
+  it('buprenorfina transdermica E\' tra i farmaci transitati dopo il 15/6/2009 (O.M. 16/6/2009)', () => {
     const righe = html.split('\n').filter(l =>
-      l.startsWith('  * RNR Tab. A allegato III-bis - tramadolo') ||
+      l.startsWith('  * RNR Tab. A allegato III-bis - composizioni TRANSITATE') ||
       l.startsWith('- STUPEFACENTI su ricetta BIANCA dematerializzata'));
     expect(righe).toHaveLength(2);
     for (const riga of righe)
-      expect(riga, riga.slice(0, 120)).not.toMatch(/buprenorfina transdermica|Transtec|Triquisic/i);
+      expect(riga, riga.slice(0, 120)).toMatch(/buprenorfina transdermica/i);
   });
 
   it('regole POST sul documento ritirante: eccezione per il promemoria dematerializzato', () => {
