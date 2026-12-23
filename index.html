@@ -556,7 +556,7 @@
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 197;
+const APP_BUILD = 198;
 const APP_BUILD_DATE = '23/12/2026';
 
 let tipoSelezionato = 'bianca';
@@ -1049,7 +1049,6 @@ function getRequisiti() {
 
 VALIDITA' SSN:
 - Non ripetibile (default): 30 giorni dalla data
-- Ripetibile per pazienti cronici: 6 mesi, max 11 erogazioni (con indicazione esplicita del medico)
 
 NOTE AIFA E PIANI TERAPEUTICI (specifiche SSN, NON applicabili a ricetta bianca privata):
 Per molti principi attivi la rimborsabilita' SSN e' subordinata a NOTE AIFA o PIANI TERAPEUTICI (PT). Se la ricetta e' SSN, il medico DEVE indicare la nota/PT pertinente nello spazio prestampato. Se manca, la dispensazione SSN non e' rimborsabile dal SSN e va trattata come privata. Note attualmente vigenti (al 2026):
@@ -1433,7 +1432,7 @@ REGOLE TIPO RICETTA (importanti, valide in entrambe le modalita'):
   - RNR speciale STUPEFACENTI sez. D allegato III-bis PRE-15/6/2009 (composizioni gia' in sez. D prima dell'O.M. 16/6/2009): codeina/diidrocodeina fino a 100 mg per unita' (Tachidol, Codamol, Co-Efferalgan, Lonarid: tutte le associazioni in commercio), ossicodone orale FINO A 10 mg per unita' (Oxycontin 5 e 10 mg, Depalgos 5 e 10 mg, Targin 5/2,5 e 10/5 mg). Regole: 30 gg, 1 erogazione, TRATTENUTA, conservazione 6 mesi (su RNR/SSN non a ricalco), NIENTE documento, posologia NON obbligatoria.
   - RNR speciale STUPEFACENTI sez. D allegato III-bis POST-15/6/2009 (O.M. 16/6/2009 (GU 141) come modificata dall'O.M. 8/10/2009 (GU 246), c. 1-bis; poi tramadolo e tapentadolo): tramadolo (Contramal, Altadol, Patrol e generici), tapentadolo (Palexia), remimazolam; morfina orale (MS Contin, Oramorph, Twice), fentanil non parenterale (Durogesic, Matrifen, Abstral, Effentora, Instanyl, Pecfent e cerotti generici), idromorfone (Jurnista), idrocodone, ossimorfone, buprenorfina transdermica (Transtec, Triquisic); ossicodone orale OLTRE 10 mg per unita' (Oxycontin 20/40/80 mg, Depalgos 20 mg, Targin 20/10 e 40/20 mg); codeina o diidrocodeina OLTRE 100 mg per unita'. Regole: 30 gg, 1 erogazione, TRATTENUTA, conservazione 2 anni, DOCUMENTO ritirante obbligatorio (art. 45 c. 6-bis) - solo su ricetta bianca -, posologia NON obbligatoria. Su ricetta SSN la ricetta va all'ASL per il rimborso: niente documento e niente copia da conservare 2 anni (art. 45 c. 6-bis; UFI).
   - RMR su MODULO A RICALCO DM 10/3/2006 (alternativa alla RNR per qualsiasi sostanza dell'allegato III-bis o per sostanze sez. A non in III-bis): triplice copia per SSN o duplice copia per privata. Validita' 30 gg (esclusa data emissione). Sulla ricetta: 1 medicinale per cura max 30 gg; per Allegato III-bis fino a 2 medicinali diversi o stesso medicinale con 2 dosaggi diversi. Confezioni = quelle necessarie a coprire 30 gg secondo posologia. POSOLOGIA OBBLIGATORIA, DOCUMENTO ritirante SEMPRE obbligatorio (indipendentemente dalla sostanza e dalla data 15/6/2009). Conservazione originale ricetta 2 anni dall'ultima registrazione nel registro entrata/uscita stupefacenti.
-  - SSN non ripetibile -> 30 gg. SSN ripetibile cronici -> 6 mesi, 11 erogazioni (raro, va indicato dal medico).
+  - SSN non ripetibile -> 30 gg.
   - Stupefacenti con quantita' oltre i 30 gg di terapia (art. 45 c. 3-bis DPR 309/90), sia su RMR a ricalco sia su RNR dell'allegato III-bis prescritta su ricetta SSN (es. Depalgos, Oxycontin, Tachidol, tramadolo; art. 43 c. 4-bis: su SSN fino a 2 medicinali o 2 dosaggi per non piu' di 30 gg): si spedisce consegnando le confezioni sufficienti a coprire 30 giorni e dandone comunicazione al medico prescrittore -> controllo "attenzione", NON errore. Sulla ricetta BIANCA privata non a ricalco (RNR) il limite dei 30 gg di terapia NON si applica: niente consegna ridotta a 30 gg ne' avviso al medico per la sola durata della cura. Se pero' il medico ha indicato la posologia, controlla che la quantita' prescritta sia coerente con la posologia e con il foglietto illustrativo: se e' palesemente eccessiva (sospetto abuso o uso improprio) -> controllo "attenzione" con nota "quantita' non coerente con la posologia: in caso di sospetto abuso o uso improprio segnalare alle Autorita' competenti (riepilogo Federfarma stupefacenti)", MAI "errore"; se e' coerente, o la posologia manca, nessun controllo.
 
   REGOLE POSOLOGIA (quando indicare "errore" per posologia mancante):
