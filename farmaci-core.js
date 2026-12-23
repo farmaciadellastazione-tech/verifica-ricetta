@@ -491,7 +491,8 @@ const _FAR_FONTI = {
   // ricetta SSN: validita' e adempimenti di spedizione, come nel prompt della verifica
   ssnValidita: 'disciplina della ricetta SSN (come nella verifica ricetta)',
   ssnSpedizione: 'convenzione farmaceutica nazionale (DPR 371/1998)',
-  regolaritaRNR: 'art. 89 D.Lgs. 219/2006; Guida pratica per il farmacista FOFI',
+  // Tab. 5 FU: norma tecnica della non ripetibile, anche per il numero di confezioni (FCR Informa)
+  regolaritaRNR: 'art. 89 D.Lgs. 219/2006; Tab. 5 Farmacopea Ufficiale; Guida pratica per il farmacista FOFI',
   // Il Consiglio di Stato ha limitato l'obbligo dell'art. 37 alle galeniche
   prezzo: 'buona pratica per le specialità: obbligatorio solo sulle ricette di preparazioni galeniche (art. 37 R.D. 1706/1938; Cons. Stato sent. 5574/2009)',
 };
