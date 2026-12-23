@@ -620,7 +620,12 @@ function farmaciAdempimenti(esito) {
     out.push(a('Ricetta dematerializzata (NRE o NRBE): conservazione e annotazioni sul Sistema TS, tramite il gestionale.', F.dem, 'nota'));
   }
   if (codici.includes('RRL') || codici.includes('RNRL')) {
-    out.push(a('Verificare che il prescrittore sia lo specialista o il centro indicato sulla confezione.', F.art93));
+    // Regime doppio (es. Xarelto: RR nella FANV, RRL nelle altre indicazioni; UFI
+    // 23/12/2026): la limitazione vale solo per alcune indicazioni
+    const doppio = codici.includes('RR') || codici.includes('RNR');
+    out.push(a(doppio
+      ? 'Regime doppio: per alcune indicazioni la ricetta può farla qualsiasi medico; per le altre il prescrittore deve essere lo specialista o il centro indicato (ricetta limitativa). Verificare l\'indicazione e, se è tra quelle limitate, il prescrittore.'
+      : 'Verificare che il prescrittore sia lo specialista o il centro indicato sulla confezione.', F.art93));
   }
   if (esito.classe && esito.classe.codice === 'A') {
     out.push(a('Su ricetta SSN: vale 30 giorni (escluso quello di emissione) per una sola erogazione, salvo la ricetta ripetibile per pazienti cronici indicata dal medico; la ricetta si trattiene per il rimborso.', F.ssnValidita, 'ssn'));
