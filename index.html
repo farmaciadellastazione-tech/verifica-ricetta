@@ -55,6 +55,10 @@
   .img-thumb-label { position: absolute; top: 6px; left: 6px; background: rgba(0,0,0,0.7); color: #fff; font-size: 12px; padding: 3px 9px; border-radius: 5px; font-weight: 600; letter-spacing: 0.2px; }
   .img-thumb-remove { position: absolute; top: 6px; right: 6px; background: rgba(220,38,38,0.9); color: #fff; border: none; border-radius: 50%; width: 28px; height: 28px; font-size: 15px; line-height: 1; cursor: pointer; padding: 0; }
   .img-hint { font-size: 14px; color: var(--text-ter); margin-top: 8px; }
+  .photo-btn-largo { grid-column: 1 / -1; min-height: 0; padding: 14px 12px; }
+  .photo-btn-largo.attivo { border-style: solid; border-color: var(--teal-400); background: var(--teal-50); }
+  .scanner-stato { font-size: 15px; color: var(--text-sec); margin-top: 10px; line-height: 1.45; }
+  .scanner-stato button { font: inherit; font-weight: 600; color: var(--teal-600); background: var(--teal-50); border: 0.5px solid var(--teal-100); border-radius: 20px; padding: 6px 14px; margin-top: 8px; cursor: pointer; }
   .photo-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .conferma-visiva-select { font-family: var(--font); font-size: 17px; font-weight: 500; color: var(--text); border: 0.5px solid var(--border-sec); border-radius: var(--radius); padding: 11px 12px; background: #FFF9E8; outline: none; width: 100%; transition: border-color 0.15s; }
   .conferma-visiva-select:focus { border-color: var(--teal-400); }
@@ -395,8 +399,17 @@
           <div class="photo-btn-label">Da galleria</div>
           <div class="photo-btn-sub">JPG · PNG · HEIC</div>
         </button>
+        <!-- Solo Chrome/Edge da computer: lo mostra lo script (scanDisponibile) -->
+        <button type="button" class="photo-btn photo-btn-largo" id="btn-scanner" onclick="premutoScanner()" style="display:none;">
+          <div class="photo-btn-label" id="btn-scanner-label">🖨️ Da scanner</div>
+          <div class="photo-btn-sub" id="btn-scanner-sub">Carica le scansioni appena arrivano sul PC</div>
+        </button>
         <input type="file" id="foto-camera" accept="image/*" capture="environment" class="foto-input" />
         <input type="file" id="foto-galleria" accept="image/*" class="foto-input" />
+      </div>
+      <div class="scanner-stato" id="scanner-stato" role="status" hidden>
+        <div id="scanner-testo"></div>
+        <button type="button" id="scanner-cartella" onclick="scegliCartellaScanner()"></button>
       </div>
       <div class="img-thumbs" id="img-thumbs"></div>
       <!-- Avvia l'analisi subito dopo lo scatto, senza scorrere fino in fondo -->
@@ -543,6 +556,7 @@
   </div>
 </div>
 
+<script src="scanner-cartella.js"></script>
 <script src="fofi-db.js"></script>
 <script src="fofi-match.js"></script>
 <script src="canale-eparine.js"></script>
@@ -556,8 +570,8 @@
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 203;
-const APP_BUILD_DATE = '31/12/2026';
+const APP_BUILD = 204;
+const APP_BUILD_DATE = '01/01/2027';
 
 let tipoSelezionato = 'bianca';
 let statoRicetta = 'da-spedire';   // 'da-spedire' (pre-controllo) | 'gia-spedita' (verifica conformità)
@@ -914,6 +928,156 @@ function rimuoviImg(e) {
   images = [];
   renderImgThumbs();
   document.querySelectorAll('.foto-input').forEach(inp => { inp.value = ''; });
+}
+
+// ─── SCANNER (solo PC) ────────────────────────────────────────────────
+// Lettura della cartella in scanner-cartella.js. Le scansioni caricate si
+// cancellano dalla cartella (dati sanitari, scelta del titolare 01/01/2027).
+let scanSessione = null; // { dir, stato, ultima, tentativi, avviso } mentre si e' in ascolto
+
+if (typeof scanDisponibile === 'function' && scanDisponibile(window)) {
+  document.getElementById('btn-scanner').style.display = '';
+}
+
+// testo sotto i pulsanti; "cartella" = etichetta del pulsante di scelta ('' = nascosto)
+function mostraStatoScanner(testo, cartella) {
+  document.getElementById('scanner-stato').hidden = !testo;
+  document.getElementById('scanner-testo').textContent = testo;
+  const b = document.getElementById('scanner-cartella');
+  b.textContent = cartella || '';
+  b.style.display = cartella ? '' : 'none';
+}
+
+function aggiornaBtnScanner() {
+  const attivo = !!scanSessione;
+  document.getElementById('btn-scanner').classList.toggle('attivo', attivo);
+  document.getElementById('btn-scanner-label').textContent = attivo ? '⏹ Ferma lo scanner' : '🖨️ Da scanner';
+  document.getElementById('btn-scanner-sub').textContent = attivo ? 'In attesa delle scansioni...' : 'Carica le scansioni appena arrivano sul PC';
+}
+
+// Chiude l'ascolto. Un avviso ancora da leggere (es. file non cancellato) resta visibile.
+function fermaScanner(testo) {
+  if (!scanSessione) return;
+  const avviso = scanSessione.avviso;
+  scanSessione = null;
+  aggiornaBtnScanner();
+  mostraStatoScanner([testo, avviso].filter(Boolean).join(' '), '');
+}
+
+async function premutoScanner() {
+  if (scanSessione) { fermaScanner(); return; }
+  let dir = null;
+  try { dir = await scanCartellaSalvata(); } catch (e) { console.warn('[Verifica] cartella scanner non leggibile:', e); }
+  if (!dir) {
+    mostraStatoScanner('Scegli la cartella del PC in cui lo scanner salva i file. Usa una cartella dedicata solo alle ricette: ogni scansione caricata viene poi cancellata definitivamente dalla cartella.', '📁 Scegli cartella');
+    return;
+  }
+  try {
+    if (await dir.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+      mostraStatoScanner('⚠ Senza il permesso di Chrome sulla cartella non posso leggere le scansioni. Premi di nuovo "Da scanner" e consenti.', '📁 Cambia cartella');
+      return;
+    }
+  } catch (e) {
+    mostraStatoScanner('⚠ Non riesco ad aprire la cartella dello scanner. Sceglila di nuovo.', '📁 Scegli cartella');
+    return;
+  }
+  await avviaScanner(dir);
+}
+
+async function scegliCartellaScanner() {
+  let dir;
+  try {
+    dir = await window.showDirectoryPicker({ id: 'scanner-ricette', mode: 'readwrite', startIn: 'pictures' });
+  } catch (e) {
+    if (e.name !== 'AbortError') mostraStatoScanner('⚠ Cartella non utilizzabile: ' + e.message, '📁 Scegli cartella');
+    return; // AbortError = finestra chiusa senza scegliere
+  }
+  try { await scanSalvaCartella(dir); } catch (e) { console.warn('[Verifica] cartella scanner non ricordata:', e); }
+  fermaScanner();
+  await avviaScanner(dir);
+}
+
+async function avviaScanner(dir) {
+  if (images.length >= MAX_IMAGES) return;
+  // La sessione si apre prima di leggere la cartella: se intanto si torna al
+  // menu, fermaScanner la chiude e l'ascolto non parte.
+  const s = scanSessione = { dir, stato: null, ultima: Date.now(), tentativi: new Map(), avviso: '' };
+  aggiornaBtnScanner();
+  try {
+    s.stato = await scanInizia(dir);
+  } catch (e) {
+    if (s !== scanSessione) return;
+    fermaScanner();
+    mostraStatoScanner('⚠ Non trovo più la cartella dello scanner. Sceglila di nuovo.', '📁 Scegli cartella');
+    return;
+  }
+  if (s !== scanSessione) return;
+  const p = s.stato.precedenti;
+  mostraStatoScanner(`Pronto: scansiona ora la ricetta (cartella "${dir.name}").` +
+    (p ? ` ⚠ Nella cartella ${plurale(p, "c'è già 1 file, che non carico", `ci sono già ${p} file, che non carico`)}: se non ${plurale(p, 'serve, cancellalo', 'servono, cancellali')}.` : ''), '📁 Cambia cartella');
+  cicloScanner(s);
+}
+
+async function cicloScanner(s) {
+  while (s === scanSessione) {
+    try {
+      const r = await scanControlla(s.dir, s.stato);
+      if (s !== scanSessione) return;
+      if (r.nonSupportati) {
+        s.avviso = '⚠ Lo scanner ha salvato un PDF o un TIFF, che non posso leggere e resta nella cartella: impostalo su JPG e ripeti la scansione.';
+        mostraStatoScanner(s.avviso, '📁 Cambia cartella');
+      }
+      for (const p of r.pronti) {
+        await caricaScansione(s, p);
+        if (s !== scanSessione) return;
+      }
+    } catch (e) {
+      if (s !== scanSessione) return;
+      console.warn('[Verifica] lettura cartella scanner:', e);
+      fermaScanner();
+      mostraStatoScanner('⚠ La cartella dello scanner non è più raggiungibile. Premi di nuovo "Da scanner".', '📁 Cambia cartella');
+      return;
+    }
+    if (Date.now() - s.ultima > SCAN_ATTESA_MAX_MS) {
+      fermaScanner('Scanner fermato: nessuna scansione negli ultimi 5 minuti. Premi "Da scanner" per ripartire.');
+      return;
+    }
+    await new Promise(ok => setTimeout(ok, SCAN_INTERVALLO_MS));
+  }
+}
+
+async function caricaScansione(s, p) {
+  let img;
+  try {
+    img = await ridimensionaImmagine(p.file);
+  } catch (e) {
+    // File non ancora completo o danneggiato: si riprova, poi si lascia dov'e'
+    const n = (s.tentativi.get(p.nome) || 0) + 1;
+    s.tentativi.set(p.nome, n);
+    if (n >= 5 && s === scanSessione) {
+      scanSegnaNoto(s.stato, p.nome);
+      s.avviso = '⚠ Una scansione non è leggibile e resta nella cartella: ripetila.';
+      mostraStatoScanner(s.avviso, '📁 Cambia cartella');
+    }
+    return;
+  }
+  // Ascolto fermato durante la lettura, o limite raggiunto con una foto a mano:
+  // la pagina non si aggiunge e il file non si tocca.
+  if (s !== scanSessione) return;
+  if (images.length >= MAX_IMAGES) { fermaScanner(`Raggiunto il massimo di ${MAX_IMAGES} foto: l'ultima scansione resta nella cartella.`); return; }
+  images.push(img);
+  scanSegnaNoto(s.stato, p.nome);
+  s.tentativi.delete(p.nome);
+  s.ultima = Date.now();
+  renderImgThumbs();
+  const cancellata = await scanCancella(s.dir, p.nome);
+  if (!cancellata) s.avviso = '⚠ Non sono riuscito a cancellare una scansione dalla cartella: eliminala a mano.';
+  if (s !== scanSessione) { // fermato durante la cancellazione: l'avviso va mostrato lo stesso
+    if (!cancellata) mostraStatoScanner(s.avviso, '');
+    return;
+  }
+  if (images.length >= MAX_IMAGES) fermaScanner(`Scansione caricata: raggiunto il massimo di ${MAX_IMAGES} foto.`);
+  else mostraStatoScanner(['Scansione caricata. Se c\'è il retro scansiona anche quello, poi premi "Leggi ricetta".', s.avviso].filter(Boolean).join(' '), '');
 }
 
 // ─── FOFI SEARCH ENGINE ───────────────────────────────────────────────
@@ -1504,6 +1668,7 @@ async function analizza() {
   if (!apiKey) { mostraErrore('Inserisci la chiave API Google Gemini (gratuita su aistudio.google.com/apikey — bastano 30 secondi).'); return; }
   const farmaco = document.getElementById('f-farmaco').value;
   if (!images.length && !farmaco) { mostraErrore('Carica almeno una foto oppure inserisci almeno il farmaco.'); return; }
+  fermaScanner(); // da qui le pagine sono quelle: una scansione successiva e' un'altra ricetta
 
   const btn = document.getElementById('btn-analizza');
   // Numero di questa analisi: se nel frattempo si torna al menu, si fa Clear o
@@ -2050,6 +2215,7 @@ function mostraVista() {
 // Scarta l'analisi in corso (la risposta di Gemini, quando arriva, viene ignorata)
 // e rimette a posto pulsante e barra di caricamento.
 function abbandonaAnalisi() {
+  fermaScanner(); // menu, Clear, Nuova verifica: niente scansioni nella ricetta dopo
   analisiCorrente++;
   const btn = document.getElementById('btn-analizza');
   btn.disabled = false;
