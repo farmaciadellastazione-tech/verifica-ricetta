@@ -39,9 +39,6 @@ const {
 
 const GIORNI_XLSX = 30; // Excel sospeso dal 3/11/2026: non riscaricare quello vecchio per mesi
 const GIORNI_AVVISI = 30; // finestra per PDF circolari
-// Caselle da cui l'Ordine SP manda gli avvisi nel corpo mail: il gestionale FOFI
-// e, dal 31/12/2026, anche quella dell'ufficio (mail@ordinefarmacistisp.it).
-const MITTENTI_ORDINE = ['fofiruf.it', 'ordinefarmacistisp.it'];
 const GIORNI_FEDERFARMA = 45; // più ampia: permette di rileggere con OCR voci di inizio ottobre
 const MAX_PAGINE_OCR = 3;
 
@@ -251,14 +248,10 @@ async function cercaFederfarma(client, known, tmp) {
 }
 
 // 4. Avvisi dell'Ordine con il testo nel corpo mail (nessun PDF, nessun numero).
-// Esportata per i test (client IMAP simulato).
-export async function cercaAvvisiOrdine(client, known) {
+async function cercaAvvisiOrdine(client, known) {
   const out = [];
-  const uids = new Set();
-  for (const from of MITTENTI_ORDINE) {
-    for (const uid of await client.search({ from, since: giorniFa(GIORNI_AVVISI) }, { uid: true }) || []) uids.add(uid);
-  }
-  for (const uid of uids) {
+  const uids = await client.search({ from: 'fofiruf.it', since: giorniFa(GIORNI_AVVISI) }, { uid: true });
+  for (const uid of uids || []) {
     const parsed = await scaricaMail(client, uid);
     if (!parsed) continue;
     const subject = (parsed.subject || '').trim();
