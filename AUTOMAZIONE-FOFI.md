@@ -146,8 +146,10 @@ Workflow `.github/workflows/regole-update.yml`, lun-sab alle 07:17 e 13:47 (ora 
 dal 31/12/2026): testo libero, a volte con dati dei pazienti. Il workflow li
 **segnala soltanto** nella PR ("Avviso dell'Ordine SP del …: DA VALUTARE A MANO"),
 con la sola data perché PR e log sono pubblici. Il revisore legge la mail e
-inserisce la voce con `tools/apply-fofi-entries.mjs` (`k` = Message-ID, niente
-dati del paziente). La pipeline FOFI, che pubblica da sola, non legge questa casella.
+inserisce la voce **su `dev`** con `tools/apply-fofi-entries.mjs` (`k` = Message-ID,
+niente dati del paziente), non nel branch della PR: la corsa successiva lo
+riscrive e la voce andrebbe persa. La PR va poi mergiata anche se la mail non
+riguardava ricette: chiusa senza merge, l'avviso viene riproposto. La pipeline FOFI, che pubblica da sola, non legge questa casella.
 
 Secret necessari: `GMAIL_USER`, `GMAIL_APP_PASSWORD` (già presenti) e
 **`GEMINI_API_KEY`** (Settings → Secrets and variables → Actions).

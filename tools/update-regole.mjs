@@ -100,7 +100,7 @@ export async function decidiMail(subject, scarica) {
 // Avvisi su ricette/timbri dalla casella dell'ufficio dell'Ordine (31/12/2026).
 // Filtro largo: qui non si pubblica nulla, una segnalazione in più costa poco.
 export function oggettoAvvisoUfficio(oggetto) {
-  return /segnalaz|ricett|timbr|falsific|\bfals[aeio]\b|contraff|manomess|furt|smarrim/i.test(String(oggetto || ''));
+  return /segnalaz|ricett|prescrizion|timbr|bollettari|modulari|falsific|\bfals[aeio]\b|contraff|manomess|fotocopi|sospett|furt|rubat|sottratt|smarrim|smarrit/i.test(String(oggetto || ''));
 }
 
 // Message-ID delle segnalazioni già in fofi-db.js (inserite a mano o dalla pipeline).
@@ -116,19 +116,29 @@ export function chiaviFofi(src) {
 // mai l'oggetto né il testo (il corpo non viene nemmeno scaricato).
 export async function avvisiCasellaOrdine(client, { giorni, esaminate, giaInseriti }) {
   const out = { avvisi: [], ids: [] };
+  let scartate = 0;
   for (const uid of await client.search({ from: MITTENTE_UFFICIO, since: giorniFa(giorni) }, { uid: true }) || []) {
     const env = (await client.fetchOne(String(uid), { envelope: true }, { uid: true }))?.envelope;
     const msgId = env?.messageId || '';
-    if (!msgId || esaminate.has(msgId) || giaInseriti.has(msgId) || !oggettoAvvisoUfficio(env.subject)) continue;
+    if (!msgId || esaminate.has(msgId) || giaInseriti.has(msgId)) continue;
+    if (!oggettoAvvisoUfficio(env.subject)) { scartate++; continue; }
     const quando = env.date ? dataDMY(new Date(env.date)) : 'data non leggibile';
     out.avvisi.push({
       fonte: `Avviso dell'Ordine SP del ${quando} (casella dell'ufficio)`,
-      problemi: ['possibile segnalazione su ricette o timbri: DA VALUTARE A MANO, leggere la mail e inserirla in banca dati senza dati del paziente'],
+      problemi: ['possibile segnalazione su ricette o timbri: DA VALUTARE A MANO. Leggere la mail e, se serve, inserire la voce su dev (non in questo branch) senza dati del paziente; poi mergiare la PR anche se la mail non riguardava ricette, altrimenti viene riproposta'],
     });
     out.ids.push(msgId);
     console.log(`Da valutare a mano: avviso dell'Ordine SP del ${quando}`);
   }
+  if (scartate) console.log(`Casella dell'ufficio dell'Ordine: ${scartate} mail su altri argomenti, non segnalate`);
   return out;
+}
+
+// Un avviso dell'ufficio basta per aprire la PR, ma non deve coprire una corsa
+// in cui Gemini non ha letto nessuna circolare (resta in errore e si riprova).
+export function esitoConAvvisi({ lette, erroriGemini, segnalati }) {
+  const esito = esitoCorsa({ lette, erroriGemini });
+  return esito === 3 && segnalati > 0 ? 0 : esito;
 }
 
 async function chiamaGemini(prompt, apiKey) {
@@ -247,6 +257,7 @@ async function aggiorna(giorni) {
   const avvisi = [];
   let lette = 0;
   let erroriGemini = 0;
+  let segnalati = 0; // avvisi della casella dell'ufficio dell'Ordine
 
   const client = new ImapFlow({ host: 'imap.gmail.com', port: 993, secure: true, auth: { user, pass }, logger: false });
   const tmp = mkdtempSync(join(tmpdir(), 'regole-'));
@@ -260,7 +271,7 @@ async function aggiorna(giorni) {
         giorni, esaminate, giaInseriti: chiaviFofi(readFileSync(resolve(ROOT, 'fofi-db.js'), 'utf8')),
       });
       avvisi.push(...ufficio.avvisi);
-      for (const id of ufficio.ids) { esaminate.add(id); lette++; }
+      for (const id of ufficio.ids) { esaminate.add(id); segnalati++; }
 
       const uids = new Set();
       for (const from of MITTENTI) {
@@ -325,7 +336,7 @@ async function aggiorna(giorni) {
     rmSync(tmp, { recursive: true, force: true });
   }
 
-  const esito = esitoCorsa({ lette, erroriGemini });
+  const esito = esitoConAvvisi({ lette, erroriGemini, segnalati });
   if (esito === 1) {
     console.error(`::error::Nessuna circolare letta: ${erroriGemini} errori di Gemini (vedi gli avvisi sopra)`);
     return 1;
@@ -337,7 +348,7 @@ async function aggiorna(giorni) {
   db.esaminate = [...esaminate];
   writeFileSync(FILE_REGOLE, regoleToDbFile(db));
   writeFileSync(FILE_REPORT, JSON.stringify({ scartate, avvisi }, null, 1));
-  console.log(`${lette} circolari esaminate -> regole-prescrizione.js`);
+  console.log(`${lette} circolari esaminate, ${segnalati} avvisi dell'Ordine da valutare -> regole-prescrizione.js`);
   return 0;
 }
 
