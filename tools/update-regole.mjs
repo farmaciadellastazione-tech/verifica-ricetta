@@ -38,6 +38,8 @@ const { isEnoxaparina } = require(resolve(ROOT, 'canale-eparine.js'));
 const { extractPdfLinks } = require(resolve(ROOT, 'fofi-avvisi.js'));
 
 const MITTENTI = ['federfarmalaspezia.it', 'fofiruf.it'];
+// Casella dell'ufficio dell'Ordine: avvisi a testo libero, anche con dati dei pazienti.
+const MITTENTE_UFFICIO = 'ordinefarmacistisp.it';
 const MODELLI = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
 const MAX_CARATTERI_TESTO = 60000;
 const MIN_CARATTERI_TESTO = 150;
@@ -93,6 +95,40 @@ export async function decidiMail(subject, scarica) {
   const parsed = await scarica();
   if (!parsed) return null;
   return { tratt: trattamentoMail(subject, parsed.text), parsed, numeri: numeriPerGemini(subject, parsed.text) };
+}
+
+// Avvisi su ricette/timbri dalla casella dell'ufficio dell'Ordine (31/12/2026).
+// Filtro largo: qui non si pubblica nulla, una segnalazione in più costa poco.
+export function oggettoAvvisoUfficio(oggetto) {
+  return /segnalaz|ricett|timbr|falsific|\bfals[aeio]\b|contraff|manomess|furt|smarrim/i.test(String(oggetto || ''));
+}
+
+// Message-ID delle segnalazioni già in fofi-db.js (inserite a mano o dalla pipeline).
+export function chiaviFofi(src) {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(src + ';globalThis.__K = FOFI_DB.map(e => e.k).filter(Boolean);', ctx);
+  return new Set(ctx.__K);
+}
+
+// Mail della casella dell'ufficio da far leggere al revisore. PRIVACY: PR,
+// commenti e log delle Actions sono pubblici, quindi si riporta SOLO la data,
+// mai l'oggetto né il testo (il corpo non viene nemmeno scaricato).
+export async function avvisiCasellaOrdine(client, { giorni, esaminate, giaInseriti }) {
+  const out = { avvisi: [], ids: [] };
+  for (const uid of await client.search({ from: MITTENTE_UFFICIO, since: giorniFa(giorni) }, { uid: true }) || []) {
+    const env = (await client.fetchOne(String(uid), { envelope: true }, { uid: true }))?.envelope;
+    const msgId = env?.messageId || '';
+    if (!msgId || esaminate.has(msgId) || giaInseriti.has(msgId) || !oggettoAvvisoUfficio(env.subject)) continue;
+    const quando = env.date ? dataDMY(new Date(env.date)) : 'data non leggibile';
+    out.avvisi.push({
+      fonte: `Avviso dell'Ordine SP del ${quando} (casella dell'ufficio)`,
+      problemi: ['possibile segnalazione su ricette o timbri: DA VALUTARE A MANO, leggere la mail e inserirla in banca dati senza dati del paziente'],
+    });
+    out.ids.push(msgId);
+    console.log(`Da valutare a mano: avviso dell'Ordine SP del ${quando}`);
+  }
+  return out;
 }
 
 async function chiamaGemini(prompt, apiKey) {
@@ -220,6 +256,12 @@ async function aggiorna(giorni) {
     const all = mailboxes.find(m => m.specialUse === '\\All');
     const lock = await client.getMailboxLock(all?.path || 'INBOX');
     try {
+      const ufficio = await avvisiCasellaOrdine(client, {
+        giorni, esaminate, giaInseriti: chiaviFofi(readFileSync(resolve(ROOT, 'fofi-db.js'), 'utf8')),
+      });
+      avvisi.push(...ufficio.avvisi);
+      for (const id of ufficio.ids) { esaminate.add(id); lette++; }
+
       const uids = new Set();
       for (const from of MITTENTI) {
         for (const u of await client.search({ from, since: giorniFa(giorni) }, { uid: true }) || []) uids.add(u);
