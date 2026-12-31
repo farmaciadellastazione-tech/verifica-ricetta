@@ -216,6 +216,8 @@ function federfarmaEntry({ subject, text, ocr, date, key }) {
 // già il loro canale e vanno escluse.
 function isAvvisoOrdine(subject) {
   const s = String(subject || '').toLowerCase().replace(/\s+/g, ' ');
+  // Risposte dell'Ordine a una mail della farmacia: corrispondenza privata, non avvisi.
+  if (/^\s*(re|r|risposta|riscontro)\s*:/.test(s)) return false;
   if (/circolar|segnalazioni urgenti fofi|corso|ecm\b/.test(s)) return false;
   return /segnalaz/.test(s) && /ricett|falsific|timbr|furt|smarrim/.test(s);
 }
@@ -232,6 +234,15 @@ const PREAMBOLO_ORDINE = /^[\s\S]{0,400}?(?:buona nota|seguente avviso|si trasme
 const VIRGOLETTE = /"([^"]*)"|“([^”]*)”|«([^»]*)»/g;
 // PRIVACY: iniziali del paziente ("iniziali X. Y.", "Iniziali: X.Y.", "(X. Y.)").
 const INIZIALI = /\s*\(?\s*\binizial[ei]\b\s*:?\s*(?:[A-Za-z]\s*\.\s*){1,3}\)?|\s*\(\s*(?:[A-Z]\s*\.\s*){1,3}\)/gi;
+
+// PRIVACY: iniziali scritte subito dopo la persona ("una sua paziente X.Y. avrebbe",
+// "Sig.ra XY", mail del 31/12/2026). Solo maiuscole e solo dopo queste parole:
+// le iniziali di un medico ("Dott. G.B. Verdi") servono al confronto e restano.
+const INIZIALI_PERSONA = /\b(pazient[ei]|assistit[oa]|utente|cliente|signor[ea]?|sig\.?\s?(?:ra|na)?\.?)[\s,:]+((?:[A-Z]\s*\.\s*){1,3}|[A-Z]{2}\b)/gi;
+const togliInizialiPersona = s => s
+  .replace(INIZIALI_PERSONA, (tutto, chi, iniz) => iniz === iniz.toUpperCase() ? chi + ' ' : tutto)
+  .replace(/\s+([,;.])/g, '$1').replace(/ {2,}/g, ' ');
+const SALUTO_INIZIALE = /^(?:buongiorno|buonasera|salve)\b[\s,.;:!]*/i;
 
 // Voce senza numero per un avviso dell'Ordine. `text` è il corpo in testo
 // semplice. Si tiene SOLO il testo tra virgolette (l'avviso vero): fuori ci
@@ -255,7 +266,7 @@ function ordineAvvisoEntry({ subject, text, date, key }) {
       avviso = avviso.slice(0, fine).replace(/([.;:!?])(?:\s+[A-ZÀ-Ý][\wà-ÿ'’]*){1,3}\s*$/, '$1');
     }
   }
-  avviso = avviso.replace(INIZIALI, '').trim().slice(0, MAX_TX_ORDINE);
+  avviso = togliInizialiPersona(avviso.replace(SALUTO_INIZIALE, '').replace(INIZIALI, '')).trim().slice(0, MAX_TX_ORDINE);
   const tx = avviso ? sogg + '\n' + avviso : sogg;
   let t = tipiDaTesto(tx);
   if (!t.length) t = ['F'];
