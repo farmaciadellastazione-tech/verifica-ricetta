@@ -8,7 +8,8 @@
 //    file gia' presente (magari la ricetta di un altro paziente, anche ancora in
 //    scrittura) non si carica e non si cancella mai;
 //  - un file si legge solo quando e' completo (stessa dimensione e data in due
-//    letture di seguito).
+//    letture di seguito, e la fine del formato JPG/PNG: scanCompleto);
+//  - si cancella solo lo stesso file che si e' letto.
 // La cartella si passa come parametro: test in tests/scanner-cartella.test.js.
 
 const SCAN_INTERVALLO_MS = 1000;
@@ -72,9 +73,54 @@ function scanSegnaNoto(stato, nome) {
   stato.visti.delete(nome);
 }
 
-// Cancella dalla cartella una scansione gia' caricata. false se non ci riesce.
-async function scanCancella(dir, nome) {
-  try { await dir.removeEntry(nome); return true; } catch (e) { return false; }
+// Una scrittura in rete puo' fermarsi per qualche secondo: dimensione e data
+// uguali non bastano. Un JPG finisce con FF D9, un PNG con il blocco IEND
+// (lo scanner puo' aggiungere qualche byte dopo: si guarda la coda).
+async function scanCompleto(file) {
+  const testa = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  const coda = new Uint8Array(await file.slice(Math.max(0, file.size - 4096)).arrayBuffer());
+  const finisceCon = (...b) => coda.some((_, i) => b.every((x, j) => coda[i + j] === x));
+  if (testa[0] === 0xFF && testa[1] === 0xD8) return finisceCon(0xFF, 0xD9);
+  if (testa[0] === 0x89 && testa[1] === 0x50) return finisceCon(0x49, 0x45, 0x4E, 0x44);
+  return false;
+}
+
+// Ci sono scansioni nuove non ancora caricate? (per "Leggi ricetta")
+async function scanInArrivo(dir, stato) {
+  for (const nome of (await _scanElenco(dir)).keys()) {
+    if (scanTipoFile(nome) === 'immagine' && !stato.noti.has(nome)) return true;
+  }
+  return false;
+}
+
+// Cancella dalla cartella una scansione gia' caricata. false se non ci riesce o
+// se il file non e' piu' quello letto. Il nome torna subito libero: lo scanner
+// puo' riusarlo per il retro prima della prossima lettura della cartella.
+async function scanCancella(dir, nome, letto, stato) {
+  try {
+    if (letto) {
+      const ora = await (await dir.getFileHandle(nome)).getFile();
+      if (ora.size !== letto.size || ora.lastModified !== letto.lastModified) return false;
+    }
+    await dir.removeEntry(nome);
+    if (stato) stato.noti.delete(nome);
+    return true;
+  } catch (e) { return false; }
+}
+
+// false solo se il file non c'e' piu' (preso da un'altra postazione)
+async function scanPresente(dir, nome) {
+  try { await dir.getFileHandle(nome); return true; } catch (e) { return e.name !== 'NotFoundError'; }
+}
+
+// Una sola finestra dell'app in ascolto per volta su questo PC. Restituisce la
+// funzione che libera il posto, oppure null se e' occupato da un'altra finestra.
+function scanPrenota() {
+  if (!navigator.locks) return Promise.resolve(() => {});
+  return new Promise(resolve => {
+    navigator.locks.request('verifica-ricetta-scanner', { signal: AbortSignal.timeout(1000) },
+      () => new Promise(libera => resolve(libera))).catch(() => resolve(null));
+  });
 }
 
 // ── Cartella ricordata sul dispositivo (IndexedDB: localStorage non basta) ──
@@ -98,6 +144,6 @@ function scanSalvaCartella(dir) { return _scanDb('readwrite', s => s.put(dir, 'd
 
 // ── Export per browser + Node ────────────────────────────────────────────
 
-const _scanExports = { SCAN_INTERVALLO_MS, SCAN_ATTESA_MAX_MS, scanDisponibile, scanTipoFile, scanInizia, scanControlla, scanSegnaNoto, scanCancella, scanCartellaSalvata, scanSalvaCartella };
+const _scanExports = { SCAN_INTERVALLO_MS, SCAN_ATTESA_MAX_MS, scanDisponibile, scanTipoFile, scanInizia, scanControlla, scanSegnaNoto, scanCompleto, scanInArrivo, scanCancella, scanPresente, scanPrenota, scanCartellaSalvata, scanSalvaCartella };
 Object.assign(globalThis, _scanExports);
 if (typeof module !== 'undefined' && module.exports) module.exports = _scanExports;

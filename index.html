@@ -570,8 +570,8 @@
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 204;
-const APP_BUILD_DATE = '01/01/2027';
+const APP_BUILD = 205;
+const APP_BUILD_DATE = '02/01/2027';
 
 let tipoSelezionato = 'bianca';
 let statoRicetta = 'da-spedire';   // 'da-spedire' (pre-controllo) | 'gia-spedita' (verifica conformità)
@@ -933,7 +933,12 @@ function rimuoviImg(e) {
 // ─── SCANNER (solo PC) ────────────────────────────────────────────────
 // Lettura della cartella in scanner-cartella.js. Le scansioni caricate si
 // cancellano dalla cartella (dati sanitari, scelta del titolare 01/01/2027).
-let scanSessione = null; // { dir, stato, ultima, tentativi, avviso } mentre si e' in ascolto
+let scanSessione = null; // { dir, stato, ultima, tentativi, avviso, libera } mentre si e' in ascolto
+let scanAvvio = 0;       // numero dell'ultimo avvio: fermaScanner annulla anche quelli in attesa del permesso
+
+function analisiInCorso() {
+  return document.getElementById('btn-analizza').disabled;
+}
 
 if (typeof scanDisponibile === 'function' && scanDisponibile(window)) {
   document.getElementById('btn-scanner').style.display = '';
@@ -957,8 +962,10 @@ function aggiornaBtnScanner() {
 
 // Chiude l'ascolto. Un avviso ancora da leggere (es. file non cancellato) resta visibile.
 function fermaScanner(testo) {
+  scanAvvio++;
   if (!scanSessione) return;
   const avviso = scanSessione.avviso;
+  if (scanSessione.libera) scanSessione.libera();
   scanSessione = null;
   aggiornaBtnScanner();
   mostraStatoScanner([testo, avviso].filter(Boolean).join(' '), '');
@@ -966,18 +973,23 @@ function fermaScanner(testo) {
 
 async function premutoScanner() {
   if (scanSessione) { fermaScanner(); return; }
+  const mio = ++scanAvvio;
   let dir = null;
   try { dir = await scanCartellaSalvata(); } catch (e) { console.warn('[Verifica] cartella scanner non leggibile:', e); }
+  if (mio !== scanAvvio) return;
   if (!dir) {
-    mostraStatoScanner('Scegli la cartella del PC in cui lo scanner salva i file. Usa una cartella dedicata solo alle ricette: ogni scansione caricata viene poi cancellata definitivamente dalla cartella.', '📁 Scegli cartella');
+    mostraStatoScanner('Scegli la cartella del PC in cui lo scanner salva i file. Usa una cartella dedicata solo alle ricette, una per ogni PC e non dentro OneDrive (le copie resterebbero online): ogni scansione caricata viene poi cancellata definitivamente dalla cartella.', '📁 Scegli cartella');
     return;
   }
   try {
-    if (await dir.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+    const permesso = await dir.requestPermission({ mode: 'readwrite' });
+    if (mio !== scanAvvio) return; // intanto menu, Clear o analisi
+    if (permesso !== 'granted') {
       mostraStatoScanner('⚠ Senza il permesso di Chrome sulla cartella non posso leggere le scansioni. Premi di nuovo "Da scanner" e consenti.', '📁 Cambia cartella');
       return;
     }
   } catch (e) {
+    if (mio !== scanAvvio) return;
     mostraStatoScanner('⚠ Non riesco ad aprire la cartella dello scanner. Sceglila di nuovo.', '📁 Scegli cartella');
     return;
   }
@@ -985,24 +997,34 @@ async function premutoScanner() {
 }
 
 async function scegliCartellaScanner() {
+  const mio = ++scanAvvio;
   let dir;
   try {
-    dir = await window.showDirectoryPicker({ id: 'scanner-ricette', mode: 'readwrite', startIn: 'pictures' });
+    dir = await window.showDirectoryPicker({ id: 'scanner-ricette', mode: 'readwrite', startIn: 'downloads' });
   } catch (e) {
     if (e.name !== 'AbortError') mostraStatoScanner('⚠ Cartella non utilizzabile: ' + e.message, '📁 Scegli cartella');
     return; // AbortError = finestra chiusa senza scegliere
   }
   try { await scanSalvaCartella(dir); } catch (e) { console.warn('[Verifica] cartella scanner non ricordata:', e); }
+  if (mio !== scanAvvio) return;
   fermaScanner();
   await avviaScanner(dir);
 }
 
 async function avviaScanner(dir) {
-  if (images.length >= MAX_IMAGES) return;
+  if (images.length >= MAX_IMAGES || analisiInCorso()) return;
   // La sessione si apre prima di leggere la cartella: se intanto si torna al
   // menu, fermaScanner la chiude e l'ascolto non parte.
-  const s = scanSessione = { dir, stato: null, ultima: Date.now(), tentativi: new Map(), avviso: '' };
+  const s = scanSessione = { dir, stato: null, ultima: Date.now(), tentativi: new Map(), avviso: '', libera: null };
   aggiornaBtnScanner();
+  const libera = await scanPrenota();
+  if (s !== scanSessione) { if (libera) libera(); return; }
+  if (!libera) {
+    fermaScanner();
+    mostraStatoScanner('⚠ Lo scanner è già in uso in un\'altra finestra dell\'app: fermalo lì o chiudi quella finestra.', '');
+    return;
+  }
+  s.libera = libera;
   try {
     s.stato = await scanInizia(dir);
   } catch (e) {
@@ -1049,12 +1071,13 @@ async function cicloScanner(s) {
 async function caricaScansione(s, p) {
   let img;
   try {
+    if (!await scanCompleto(p.file)) throw new Error('scansione incompleta');
     img = await ridimensionaImmagine(p.file);
   } catch (e) {
     // File non ancora completo o danneggiato: si riprova, poi si lascia dov'e'
     const n = (s.tentativi.get(p.nome) || 0) + 1;
     s.tentativi.set(p.nome, n);
-    if (n >= 5 && s === scanSessione) {
+    if (n >= 15 && s === scanSessione) { // circa 15 secondi
       scanSegnaNoto(s.stato, p.nome);
       s.avviso = '⚠ Una scansione non è leggibile e resta nella cartella: ripetila.';
       mostraStatoScanner(s.avviso, '📁 Cambia cartella');
@@ -1070,8 +1093,17 @@ async function caricaScansione(s, p) {
   s.tentativi.delete(p.nome);
   s.ultima = Date.now();
   renderImgThumbs();
-  const cancellata = await scanCancella(s.dir, p.nome);
-  if (!cancellata) s.avviso = '⚠ Non sono riuscito a cancellare una scansione dalla cartella: eliminala a mano.';
+  const cancellata = await scanCancella(s.dir, p.nome, p.file, s.stato);
+  if (!cancellata && !await scanPresente(s.dir, p.nome)) {
+    // L'ha gia' presa un'altra postazione sulla stessa cartella: potrebbe essere
+    // la ricetta di un altro paziente, qui non deve restare.
+    const i = images.indexOf(img);
+    if (i >= 0) { images.splice(i, 1); renderImgThumbs(); }
+    s.avviso = '⚠ Una scansione è stata presa da un altro PC e qui l\'ho tolta: ogni PC deve avere la sua cartella.';
+    mostraStatoScanner(s.avviso, '');
+    return;
+  }
+  if (!cancellata) s.avviso = '⚠ Non sono riuscito a cancellare una scansione dalla cartella: controlla la pagina caricata ed elimina il file a mano.';
   if (s !== scanSessione) { // fermato durante la cancellazione: l'avviso va mostrato lo stesso
     if (!cancellata) mostraStatoScanner(s.avviso, '');
     return;
@@ -1668,6 +1700,14 @@ async function analizza() {
   if (!apiKey) { mostraErrore('Inserisci la chiave API Google Gemini (gratuita su aistudio.google.com/apikey — bastano 30 secondi).'); return; }
   const farmaco = document.getElementById('f-farmaco').value;
   if (!images.length && !farmaco) { mostraErrore('Carica almeno una foto oppure inserisci almeno il farmaco.'); return; }
+  // Una pagina appena arrivata e non ancora caricata: senza, si leggerebbe solo il fronte
+  const ascolto = scanSessione;
+  if (ascolto && ascolto.stato) {
+    let inArrivo = false;
+    try { inArrivo = await scanInArrivo(ascolto.dir, ascolto.stato); } catch (e) { console.warn('[Verifica] cartella scanner:', e); }
+    if (ascolto !== scanSessione) return; // fermato intanto (menu, secondo clic)
+    if (inArrivo) { mostraStatoScanner('⏳ Sta arrivando un\'altra pagina: aspetta che compaia, poi premi di nuovo "Leggi ricetta".', ''); return; }
+  }
   fermaScanner(); // da qui le pagine sono quelle: una scansione successiva e' un'altra ricetta
 
   const btn = document.getElementById('btn-analizza');
@@ -2229,6 +2269,8 @@ function aggiornaBtnLeggi(inCorso) {
   const b = document.getElementById('btn-leggi');
   b.disabled = inCorso;
   b.textContent = inCorso ? '⏳ Lettura in corso...' : '📖 Leggi ricetta';
+  // Durante l'analisi niente scanner: la pagina sarebbe di un'altra ricetta
+  document.getElementById('btn-scanner').disabled = inCorso || images.length >= MAX_IMAGES;
 }
 
 // "Clear": svuota foto, campi e risultati. La chiave Gemini resta salvata.
