@@ -582,7 +582,7 @@
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 208;
+const APP_BUILD = 209;
 const APP_BUILD_DATE = '02/01/2027';
 
 let tipoSelezionato = 'bianca';
@@ -1938,14 +1938,16 @@ function mostraRisultati(r) {
     const animale = document.getElementById('f-animale').value.trim();
     if (animale) ric.specie = animale; // il dato scritto dal farmacista prevale
     if (document.getElementById('f-rev').value.trim() && !['cartacea', 'ricalco', 'estera'].includes(ric.formato)) ric.formato = 'rev';
-    farmaciSistema.push(...controlliVeterinari({ righe: r.righe, ricetta: ric }, {
+    farmaciSistema.push(...controlliVeterinari({ righe: r.righe, ricetta: ric, verdetto: r.verdetto }, {
       db: globalThis.VET_DB, stato: statoRicetta, data: document.getElementById('f-data').value || r.data_prescrizione,
+      farmacoScritto: document.getElementById('f-farmaco').value,
       farmaciModulo: [document.getElementById('f-farmaco').value || (Array.isArray(r.farmaci) ? r.farmaci : [])].flat(),
     }));
   }
   const ctrlSistema = [...controlliRicetta(r, { tipo: tipoSelezionato }), ...farmaciSistema.filter(c => c.stato !== 'info')];
   const infoSistema = farmaciSistema.filter(c => c.stato === 'info');
   if (r.verdetto === 'VALIDA' && ctrlSistema.length) r = { ...r, verdetto: 'ATTENZIONE' };
+  if (r.verdetto === 'NON_NECESSARIA' && tipoSelezionato === 'veterinaria' && ctrlSistema.length) r = { ...r, verdetto: 'ATTENZIONE' };
   // Errori bloccanti del sistema (es. Paxlovid su cartacea o scaduto): ricetta non valida.
   if (ctrlSistema.some(c => c.bloccante) && r.verdetto !== 'SOSPETTA_FALSA') r = { ...r, verdetto: 'NON_VALIDA', punteggio: Math.min(Number(r.punteggio) || 0, 40) };
   // "Correggi e riverifica" e il riepilogo leggono ultimoRisultato: anche i controlli del sistema.
@@ -2091,7 +2093,7 @@ function campiDaControllo(nomeControllo) {
   const n = (nomeControllo || '').toLowerCase();
   if (typeof tipoSelezionato !== 'undefined' && tipoSelezionato === 'veterinaria') {
     if (/^validit/.test(n))                                   return ['f-data'];
-    if (/^(stupefacente|riservato|regime|prontuario|formato)/.test(n)) return [];
+    if (/^(stupefacente|riservato|regime|prontuario|formato|ricetta necessaria)/.test(n)) return [];
     if (/specie|animal/.test(n))                              return ['f-animale'];
     if (/proprietar/.test(n))                                 return ['f-paziente'];
     if (/veterinario/.test(n) && !/firma|timbro/.test(n))     return ['f-medico'];

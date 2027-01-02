@@ -20,6 +20,18 @@ function _vetNorm(s) {
   return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 }
 
+// Per la ricerca: "50mg" e "50 mg" sono la stessa cosa.
+function _vetParole(s) {
+  return _vetNorm(s).replace(/(\d)([A-Z])/g, '$1 $2').replace(/([A-Z])(\d)/g, '$1 $2');
+}
+// Prima parola del nome; se e' di una o due lettere unisce le successive ("K-FLOX", "P.G. 600").
+function _vetPrimo(s) {
+  const w = _vetNorm(s).split(' ');
+  let t = w.shift() || '';
+  while (t.length < 3 && w.length) t += w.shift();
+  return t;
+}
+
 // ── Dati ─────────────────────────────────────────────────────────────────
 
 function vetProdotto(db, p) {
@@ -40,14 +52,14 @@ function vetCerca(testo, db, max = 15) {
     const v = vetProdotto(db, p);
     return { prodotti: [{ ...v, confezioni: v.confezioni.filter(c => c.aic === aic[1]) }], totale: 1 };
   }
-  const parole = _vetNorm(testo).split(' ').filter(Boolean);
+  const parole = _vetParole(testo).split(' ').filter(Boolean);
   if (parole.join('').length < 3) return { prodotti: [], totale: 0 };
   const trovati = [];
   for (const p of db.prodotti) {
-    const nome = _vetNorm(p[0]), base = `${nome} ${_vetNorm(db.principi[p[1]])}`;
+    const nome = _vetParole(p[0]), base = `${nome} ${_vetParole(db.principi[p[1]])}`;
     if (!base.includes(parole[0])) continue;
     const resto = parole.slice(1).filter(w => !base.includes(w));
-    const conf = resto.length ? p[7].filter(c => { const d = ` ${_vetNorm(c[1])}`; return resto.every(w => d.includes(` ${w}`)); }) : p[7];
+    const conf = resto.length ? p[7].filter(c => { const d = ` ${_vetParole(c[1])} `; return resto.every(w => d.includes(/^\d+$/.test(w) ? ` ${w} ` : ` ${w}`)); }) : p[7];
     if (!conf.length) continue;
     const peso = nome.startsWith(parole[0]) ? 0 : nome.includes(parole[0]) ? 1 : 2;
     const v = vetProdotto(db, p);
@@ -66,10 +78,13 @@ function vetTrovaRiga(riga, db) {
   if (aic.length === 9) {
     const r = vetCerca(aic, db).prodotti;
     if (r.length) return r;
+    // Gli AIC veterinari iniziano per 10: un altro AIC e' di un farmaco umano.
+    if (!aic.startsWith('10')) return null;
   }
   const parole = _vetNorm(riga.farmaco).split(' ').filter(Boolean);
-  if (!parole.length || parole[0].length < 3) return null;
-  const candidati = db.prodotti.filter(p => _vetNorm(p[0]).split(' ')[0] === parole[0]);
+  const primo = _vetPrimo(riga.farmaco);
+  if (primo.length < 3) return null;
+  const candidati = db.prodotti.filter(p => _vetPrimo(p[0]) === primo);
   if (!candidati.length) return null;
   // Piu' parole del NOME in comune = prodotto piu' preciso ("Frontline Combo")
   const punti = candidati.map(p => {
@@ -92,6 +107,27 @@ function vetAntimicrobico(atc) {
   return 'no';
 }
 
+// Dal nome della sostanza: per i farmaci umani in deroga e per i veterinari
+// senza codice ATC nei dati del Ministero (es. Stabox).
+function vetSostanzaAntimicrobica(s) {
+  const t = _vetNorm(s).replace(/\b(MITOMICIN|BLEOMICIN|DACTINOMICIN|PLICAMICIN)\w*|\bSULFASALAZ\w*/g, '');
+  return /CILLIN|\bCEF|\bCEPH|PENEM|CICLIN|CYCLIN|MICIN|MYCIN|FLOXACIN|AMIKACIN|GENTAMIC|\bSULFA(?!T[EO])|TRIMETO?H?OPRIM|NIDAZOL|CONAZOL|TERBINAFIN|NISTATIN|ANFOTERICIN|COLISTIN|POLIMIXIN|BACITRACIN|RIFAXIMIN|RIFAMPICIN|CLAVULAN|LINEZOLID|NITROFURANTOIN|CLORAMFENICOL|FENICOLO|TIAMULIN|GRISEOFULVIN|CICLOVIR|OSELTAMIVIR|REMDESIVIR/.test(t);
+}
+
+function _vetAnti(p) {
+  if (p.atc) return vetAntimicrobico(p.atc);
+  return vetSostanzaAntimicrobica(`${p.nome} ${p.principi}`) ? 'si' : 'no';
+}
+
+// Sostanza della Tabella dei medicinali (DPR 309/90): alcuni veterinari non
+// riportano la sezione nei dati del Ministero (Phenocoat, Butorvet, Tramcoat).
+function vetSostanzaStupefacente(s) {
+  return /FENOBARB|BARBITAL|BUTORFANOL|TRAMADOL|TAPENTADOL|KETAMIN|TILETAMIN|METADON|MORFIN|FENTAN[IY]L|BUPRENORF|BUPRENORPH|OSSICODON|CODEIN|NANDROLON|AZEPAM|AZOLAM/.test(_vetNorm(s));
+}
+function vetSezioneDubbia(p) {
+  return !vetSezione(p) && vetRegime(p) !== 'libero' && vetSostanzaStupefacente(p.principi);
+}
+
 function vetSezione(p) {
   const m = String(p.info || '').match(/309\/90[^]*?sezione\s+([A-E])\b|sezione\s+([A-E])\b[^]*?309\/90/i);
   if (m) return (m[1] || m[2]).toUpperCase();
@@ -110,14 +146,23 @@ function vetRegime(p) {
 }
 
 function vetRiservato(p) {
-  return vetRegime(p) === 'non-vendibile' || /esclusiv\w* (dal|del) medico veterinario/i.test(p.info || '');
+  return vetRegime(p) === 'non-vendibile' ||
+    /detenzion[^.]*esclusiv|uso esclusivo del medico veterinario|non per la vendita al pubblico/i.test(p.info || '');
+}
+// Limiti parziali (solo la somministrazione, solo alcuni usi): il testo ufficiale.
+function vetLimiti(p) {
+  if (vetRiservato(p)) return '';
+  const frase = String(p.info || '').replace(/\bn\. /g, 'n.').split(/\.(?:\s+|(?=[A-Z]))/).find(x => /medico veterinario/i.test(x));
+  if (!frase) return '';
+  const t = frase.trim();
+  return t.charAt(0).toUpperCase() + t.slice(1) + '.';
 }
 
 // Durata della ricetta: '' se non serve o non e' nota.
 function vetDurata(p) {
   const r = vetRegime(p);
   if (r === 'libero' || r === 'non-vendibile' || r === 'ignoto') return '';
-  if (vetAntimicrobico(p.atc) === 'si') return '5g';
+  if (_vetAnti(p) === 'si') return '5g';
   return r === 'ripetibile' ? '6m' : '30g';
 }
 
@@ -184,34 +229,56 @@ const _VET_SPECIE = [[/\b(CAN[EI]|CAGN\w*)\b/, 'CANI'], [/\bGATT\w*\b/, 'GATTI']
   [/\b(CAVALL\w*|EQUIN\w*|EQUID\w*|ASIN\w*|PONY)\b/, 'EQUIDI'], [/\b(BOVIN\w*|VACC\w*|VITELL\w*)\b/, 'BOVINI'], [/\b(SUIN\w*|MAIAL\w*)\b/, 'SUINO'],
   [/\b(OVIN\w*|PECOR\w*)\b/, 'OVINI'], [/\b(CAPRIN\w*|CAPR[AE])\b/, 'CAPRINI'], [/\b(POLL[OI]|GALLIN\w*)\b/, 'POLLO']];
 
-// Antimicrobico umano in deroga: riconosciuto dai principi attivi dei veterinari
-// con un solo componente (le associazioni contengono anche altro, es. cortisonici).
-function _vetPrincipioAntimicrobico(principio, db) {
-  const parole = _vetNorm(principio).split(' ').filter(w => w.length > 5);
-  if (!parole.length) return false;
-  return db.prodotti.some(p => {
-    const pr = db.principi[p[1]];
-    return vetAntimicrobico(p[2]) === 'si' && pr && !pr.includes('|') && parole.includes(_vetNorm(pr).split(' ')[0]);
-  });
+// Confezioni con durate diverse e nome senza AIC: si decide solo dove sono d'accordo.
+function _vetValiditaVariabile(nome, durate, { data, stato, oggi }) {
+  const campo = `Validità — ${nome}`;
+  const ordine = ['5g', '30g', '6m'].filter(d => durate.includes(d));
+  const varia = { campo, stato: 'attenzione', note: 'La durata cambia secondo la confezione (5 giorni, 30 giorni o 6 mesi): verifica su Vetinfo.' };
+  if (!ordine.length) return { ...varia, note: 'Regime non indicato dal Ministero: verifica su Vetinfo.' };
+  if (stato === 'gia-spedita') return { ...varia, stato: 'info' };
+  const opz = { data, stato, oggi, certo: !durate.includes('') };
+  const lunga = _vetControlloValidita(nome, ordine[ordine.length - 1], opz);
+  if (lunga.stato !== 'info') return lunga; // scaduta comunque, data futura o non letta
+  const breve = _vetControlloValidita(nome, ordine[0], opz);
+  return breve.stato === 'info' ? { campo, stato: 'info', note: 'Nei termini per tutte le confezioni con questo nome.' } : varia;
 }
 
 // r = risposta di Gemini (righe, ricetta). Le voci 'info' non cambiano l'esito.
-function controlliVeterinari(r, { db, stato, data, oggi, farmaciModulo } = {}) {
+function controlliVeterinari(r, { db, stato, data, oggi, farmaciModulo, farmacoScritto } = {}) {
   const ric = r && r.ricetta && typeof r.ricetta === 'object' ? r.ricetta : {};
   let righe = (r && Array.isArray(r.righe) ? r.righe : []).filter(x => x && (x.farmaco || x.aic));
   if (!righe.length) righe = [...new Set((farmaciModulo || []).map(n => String(n || '').trim()).filter(Boolean))].map(farmaco => ({ farmaco }));
   if (!db) return [{ campo: 'Prontuario veterinario', stato: 'attenzione', note: 'Dati non caricati: verifica a mano scadenza (5 giorni antimicrobici, 30 giorni, 6 mesi se ripetibile) e regime.' }];
 
+  // Nome scritto dal farmacista: prevale su quello letto male, se e' un veterinario.
+  const scritto = _vetNorm(farmacoScritto);
+  if (scritto && !righe.some(x => _vetNorm(x.farmaco).includes(scritto)) && vetTrovaRiga({ farmaco: farmacoScritto }, db)) {
+    righe = righe.length <= 1 ? [{ farmaco: farmacoScritto }] : [...righe, { farmaco: farmacoScritto }];
+  }
+
   const out = [];
-  let soloSezA = righe.length > 0, soloLiberi = righe.length > 0;
+  let soloSezA = righe.length > 0, soloLiberi = righe.length > 0, serve = false;
+  const dubbia = nome => out.push({ campo: `Stupefacente — ${nome}`, stato: 'attenzione', note: 'Contiene una sostanza stupefacente: verifica la sezione prima di spedire (registro per le sez. A, B e C).' });
   for (const riga of righe) {
     const nome = String(riga.farmaco || riga.aic).trim();
     const pp = vetTrovaRiga(riga, db);
-    if (!pp) {
+    // "Prednisolone", "Meloxicam": senza AIC puo' essere anche il farmaco umano.
+    const perAic = pp && pp.some(p => p.confezioni.some(x => x.aic === String(riga.aic || '').replace(/\D/g, '')));
+    const generico = pp && !perAic && pp.some(p => _vetNorm(p.principi).split(' ').includes(_vetPrimo(nome)));
+    if (!pp || generico) {
       soloSezA = soloLiberi = false;
-      const anti = _vetPrincipioAntimicrobico(riga.principio_attivo, db);
-      out.push({ campo: `Farmaco non veterinario — ${nome}`, stato: 'info', note: 'Non trovato nel prontuario veterinario: se è un farmaco umano è uso in deroga (di norma indicato nelle note della REV).' });
-      out.push(_vetControlloValidita(nome, anti ? '5g' : '30g', { data, stato, oggi, certo: false }));
+      const sostanza = `${nome} ${riga.principio_attivo || ''}`;
+      out.push(generico
+        ? { campo: `Nome generico — ${nome}`, stato: 'info', note: 'Esiste sia veterinario sia umano: controlla l\'AIC. Il farmaco umano è uso in deroga.' }
+        : { campo: `Farmaco non veterinario — ${nome}`, stato: 'info', note: 'Non trovato nel prontuario veterinario: se è un farmaco umano è uso in deroga (di norma indicato nelle note della REV).' });
+      const opz = { data, stato, oggi, certo: false };
+      const v = _vetControlloValidita(nome, vetSostanzaAntimicrobica(sostanza) ? '5g' : '30g', opz);
+      if (v.stato === 'info' && !vetSostanzaAntimicrobica(sostanza)) {
+        v.note += ' Se è un antimicrobico vale 5 giorni.';
+        if (!generico && !String(riga.principio_attivo || '').trim() && _vetControlloValidita(nome, '5g', opz).stato !== 'info') v.stato = 'attenzione';
+      }
+      out.push(v);
+      if (vetSostanzaStupefacente(sostanza)) dubbia(nome);
       continue;
     }
     const unici = f => [...new Set(pp.map(f))];
@@ -219,21 +286,24 @@ function controlliVeterinari(r, { db, stato, data, oggi, farmaciModulo } = {}) {
     const sez = sezioni.length === 1 ? sezioni[0] : '';
     if (sez !== 'A') soloSezA = false;
     if (!(regimi.length === 1 && regimi[0] === 'libero')) soloLiberi = false;
+    if (!regimi.includes('libero')) serve = true;
 
     if (regimi.length === 1 && regimi[0] === 'libero') {
       out.push({ campo: `Regime — ${nome}`, stato: 'info', note: 'Non richiede ricetta veterinaria.' });
     } else if (durate.length === 1 && durate[0]) {
       const c = _vetControlloValidita(nome, durate[0], { data, stato, oggi, certo: true });
-      if (durate[0] !== '5g' && pp.some(p => vetAntimicrobico(p.atc) === 'verificare') && c.stato === 'info') {
+      if (durate[0] !== '5g' && pp.some(p => _vetAnti(p) === 'verificare') && c.stato === 'info') {
         c.note += ' Se Vetinfo lo tratta come antimicrobico vale 5 giorni.';
       }
       out.push(c);
     } else {
-      out.push({ campo: `Validità — ${nome}`, stato: 'attenzione', note: 'La durata cambia secondo la confezione (5 giorni, 30 giorni o 6 mesi): verifica su Vetinfo.' });
+      out.push(_vetValiditaVariabile(nome, durate, { data, stato, oggi }));
     }
 
     if (sezioni.length > 1 && sezioni.some(Boolean)) {
       out.push({ campo: `Stupefacente — ${nome}`, stato: 'attenzione', note: 'La sezione della Tabella dei medicinali cambia secondo la confezione: verificala prima di spedire.' });
+    } else if (!sez && pp.some(vetSezioneDubbia)) {
+      dubbia(nome);
     } else if (sez === 'A') {
       const scorta = ric.scopo === 'scorta';
       out.push(ric.formato === 'rev' && !scorta
@@ -248,13 +318,18 @@ function controlliVeterinari(r, { db, stato, data, oggi, farmaciModulo } = {}) {
     if (pp.every(vetRiservato) && ric.scopo !== 'scorta') {
       out.push({ campo: `Riservato al veterinario — ${nome}`, stato: 'attenzione', note: 'Uso e detenzione riservati al medico veterinario: non consegnare al proprietario.' });
     }
+    const limiti = unici(vetLimiti);
+    if (limiti.length === 1 && limiti[0]) out.push({ campo: `Uso — ${nome}`, stato: 'info', note: limiti[0] });
 
     const sp = _VET_SPECIE.find(([re]) => re.test(_vetNorm(ric.specie)));
     if (sp && pp.every(p => p.specie && !p.specie.includes(sp[1]) && !p.specie.includes('TUTTE LE SPECIE'))) {
       out.push({ campo: `Specie — ${nome}`, stato: 'info', note: `Autorizzato per ${unici(p => p.specie).join(' / ').toLowerCase()}: per questa specie è uso in deroga, la ricetta resta valida.` });
     }
   }
-  if (ric.formato === 'cartacea' && !soloSezA && !soloLiberi) {
+  if (r && r.verdetto === 'NON_NECESSARIA' && serve) {
+    out.push({ campo: 'Ricetta necessaria', stato: 'attenzione', note: 'Secondo il prontuario del Ministero almeno un medicinale richiede la ricetta veterinaria.' });
+  }
+  if (['cartacea', 'ricalco'].includes(ric.formato) && !soloSezA && !soloLiberi) {
     out.push({ campo: 'Formato della ricetta', stato: 'attenzione', note: 'La REV è obbligatoria: carta solo per la Sez. A, il blocco nazionale di Vetinfo o una ricetta UE.' });
   }
   return out;
@@ -278,6 +353,8 @@ function vetAdempimenti(p) {
   if (r === 'libero') return [{ tipo: 'nota', testo: 'Nessuna ricetta e nessuna registrazione su Vetinfo.', fonte: fonte('') }];
   if (r === 'non-vendibile') return [{ tipo: 'nota', testo: 'Solo per il medico veterinario: non consegnare al proprietario.', fonte: 'Prontuario del Ministero della Salute' }];
   const aa = [];
+  if (vetLimiti(p)) aa.push({ tipo: 'nota', testo: vetLimiti(p), fonte: 'Prontuario del Ministero della Salute' });
+  if (vetSezioneDubbia(p)) aa.push({ tipo: 'obbligo', testo: 'Contiene una sostanza stupefacente ma il Ministero non indica la sezione: verificarla prima di spedire. Sez. A, B e C: registro di carico e scarico.', fonte: fonte('DPR 309/90') });
   if (vetRiservato(p)) aa.push({ tipo: 'obbligo', testo: 'Uso e detenzione riservati al medico veterinario: non consegnare al proprietario.', fonte: 'Prontuario del Ministero della Salute' });
   if (sez === 'A') {
     aa.push({ tipo: 'obbligo', testo: 'Al proprietario: ricetta cartacea ministeriale (DM 10/3/2006), 30 giorni. Con REV solo l\'approvvigionamento del veterinario.', fonte: fonte('artt. 42-43 DPR 309/90') });
@@ -287,7 +364,7 @@ function vetAdempimenti(p) {
     if (durata) {
       aa.push({ tipo: 'obbligo', testo: `Controllare la data: la ricetta vale ${VET_DURATE[durata].testo}, giorno di emissione compreso.`, fonte: fonte(durata === '5g' ? 'art. 105 Reg. UE 2019/6' : 'art. 28 D.Lgs. 218/2023') });
     }
-    if (durata !== '5g' && vetAntimicrobico(p.atc) === 'verificare') aa.push({ tipo: 'nota', testo: 'Può essere trattato come antimicrobico: in quel caso vale 5 giorni. Verificare su Vetinfo.', fonte: fonte('') });
+    if (durata !== '5g' && _vetAnti(p) === 'verificare') aa.push({ tipo: 'nota', testo: 'Può essere trattato come antimicrobico: in quel caso vale 5 giorni. Verificare su Vetinfo.', fonte: fonte('') });
     if (r === 'ripetibile') aa.push({ tipo: 'nota', testo: 'Numero di confezioni ancora vendibili: fa fede quello indicato da Vetinfo.', fonte: fonte('') });
     aa.push({ tipo: 'obbligo', testo: 'Registrare la dispensazione su Vetinfo. La REV non va stampata né conservata.', fonte: fonte('') });
   }
@@ -379,6 +456,6 @@ function caricaVeterinari() {
 
 // ── Export per browser + Node ────────────────────────────────────────────
 
-const _vetExports = { vetCerca, vetRaggruppa, vetTrovaRiga, vetAntimicrobico, vetSezione, vetRegime, vetRiservato, vetDurata, vetScadenza, vetScadenzaFarmaco, vetTitolo, vetAdempimenti, controlliVeterinari, promptVeterinario, caricaVeterinari };
+const _vetExports = { vetSezioneDubbia, vetCerca, vetRaggruppa, vetTrovaRiga, vetAntimicrobico, vetSezione, vetRegime, vetRiservato, vetDurata, vetScadenza, vetScadenzaFarmaco, vetTitolo, vetAdempimenti, controlliVeterinari, promptVeterinario, caricaVeterinari };
 Object.assign(globalThis, _vetExports);
 if (typeof module !== 'undefined' && module.exports) module.exports = _vetExports;
