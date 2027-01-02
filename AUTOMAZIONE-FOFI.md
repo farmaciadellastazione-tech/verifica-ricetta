@@ -161,3 +161,18 @@ Una PR chiusa senza merge vale come rifiuto: le circolari restano tra le
 esaminate solo se mergiate, quindi alla corsa successiva verrebbero
 riproposte. Per rifiutare definitivamente una regola, meglio cancellarne la
 riga nel branch e mergiare (la circolare resta in `REGOLE_ESAMINATE`).
+
+---
+
+# Automazione prontuario veterinario
+
+Workflow `.github/workflows/veterinari-update.yml`, ogni lunedì mattina (tre
+tentativi). Scarica l'open data "Farmaci veterinari" del Ministero della Salute
+e, se è cambiato, apre (o aggiorna) una PR su `dev` con l'elenco di medicinali
+nuovi, tolti e con ricetta cambiata. **Non viene unita da sola.** Dopo l'unione
+in `dev` la build si aggiorna da sola; in produzione arriva con il primo
+aggiornamento FOFI o con un merge manuale.
+
+Si ferma in errore se il file ha oltre il 10% di confezioni in meno. Se i test
+falliscono la PR si apre lo stesso, con l'avviso in cima. A mano:
+`node tools/build-veterinari-db.mjs --write`, poi `node tools/bump-build.mjs`.
