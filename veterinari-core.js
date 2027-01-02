@@ -114,6 +114,17 @@ function vetSostanzaAntimicrobica(s) {
   return /CILLIN|\bCEF|\bCEPH|PENEM|CICLIN|CYCLIN|MICIN|MYCIN|FLOXACIN|AMIKACIN|GENTAMIC|\bSULFA(?!T[EO])|TRIMETO?H?OPRIM|NIDAZOL|CONAZOL|TERBINAFIN|NISTATIN|ANFOTERICIN|COLISTIN|POLIMIXIN|BACITRACIN|RIFAXIMIN|RIFAMPICIN|CLAVULAN|LINEZOLID|NITROFURANTOIN|CLORAMFENICOL|FENICOLO|TIAMULIN|GRISEOFULVIN|CICLOVIR|OSELTAMIVIR|REMDESIVIR/.test(t);
 }
 
+// Antimicrobici riservati all'uomo (allegato Reg. UE 2022/1255): vietati per gli
+// animali anche in deroga. Le cefalosporine contano solo se associate a un
+// inibitore. Nomi commerciali: i piu' comuni, per quando manca il principio attivo.
+function vetRiservatoUomo(s) {
+  const t = _vetNorm(s);
+  return /CARBENICILLIN|TICARCILLIN|TEMOCILLIN|PIPERACILLIN|AZLOCILLIN|MEZLOCILLIN|CEFTOBIPROL|CEFTAROLIN|CEFIDEROCOL|PENEM|AZTREONAM|FOSFOMICIN|FOSFOMYCIN|VANCOMICIN|VANCOMYCIN|VANCIN|TEICOPLANIN|DAPTOMICIN|DAPTOMYCIN|LINEZOLID|TEDIZOLID|FIDAXOMICIN|PLAZOMICIN|TIGECICLIN|TIGECYCLIN|ERAVACICLIN|OMADACICLIN/.test(t) ||
+    /CEF.*(AVIBACTAM|TAZOBACTAM|SULBACTAM)|(AVIBACTAM|TAZOBACTAM|SULBACTAM).*CEF/.test(t) ||
+    /MANTADIN|BALOXAVIR|CELGOSIVIR|FAVIPIRAVIR|GALIDESIVIR|LACTIMIDOM[IY]CIN|LANINAMIVIR|METISAZON|METHISAZON|MOLNUPIRAVIR|NITAZOXANID|TIZOXANID|OSELTAMIVIR|PERAMIVIR|RIBAVIRIN|TRIAZAVIRIN|UMIFENOVIR|ZANAMIVIR/.test(t) ||
+    /\b(MONURIL|MERREM|INVANZ|TIENAM|TAZOCIN|ZYVOXID|TARGOSID|TYGACIL|DIFICLIR|TAMIFLU|RELENZA|MANTADAN|VANCOCINA|ZAVICEFTA|CUBICIN|ZERBAXA|FETCROJA|XYDALBA|TENKASI|XOFLUZA|LAGEVRIO|ZINFORO|MABELIO|VABOREM|RECARBRIO|SIVEXTRO|XERAVA|AZACTAM|CAYSTON|EXBLIFEP|EMBLAVEO|REBETOL|COPEGUS)\b/.test(t);
+}
+
 function _vetAnti(p) {
   if (p.atc) return vetAntimicrobico(p.atc);
   return vetSostanzaAntimicrobica(`${p.nome} ${p.principi}`) ? 'si' : 'no';
@@ -223,6 +234,30 @@ function _vetControlloValidita(nome, durata, { data, stato, oggi, certo }) {
   return { campo, stato: 'info', note: `Spedibile fino al ${fine}: ${testo}, giorno di emissione compreso.` };
 }
 
+// La ricetta per scorta del veterinario vale 30 giorni, anche se ripetibile.
+function _vetDurataScopo(durata, scopo) {
+  return scopo === 'scorta' && durata === '6m' ? '30g' : durata;
+}
+
+// Scadenza secondo lo scopo della ricetta. Antimicrobici per scorta: le fonti non
+// chiariscono se valgano 5 o 30 giorni, quindi nel mezzo decide Vetinfo.
+function _vetValidita(nome, durata, scopo, opz) {
+  const c = _vetControlloValidita(nome, _vetDurataScopo(durata, scopo), opz);
+  const scorta = scopo === 'scorta', incerto = scopo === 'non_leggibile';
+  const s30 = vetScadenza(opz.data, '30g');
+  if (!s30 || !(scorta || incerto)) return c;
+  const g = _vetData(opz.oggi || new Date());
+  if (durata === '6m' && incerto && c.stato === 'info' && g > s30.ultimo) c.note += ' Se è per scorta vale 30 giorni.';
+  if (durata !== '5g') return c;
+  const fine5 = _vetDMY(vetScadenza(opz.data, '5g').ultimo), fine30 = _vetDMY(s30.ultimo);
+  if (opz.stato === 'gia-spedita') return { ...c, note: `Antimicrobico: andava spedita entro il ${fine5} (5 giorni); se per scorta il termine può essere il ${fine30} (30 giorni). Verifica su Vetinfo.` };
+  if (g <= vetScadenza(opz.data, '5g').confine) return c; // nei termini, confine o data futura
+  if (g > s30.confine) return _vetControlloValidita(nome, '30g', opz);
+  return { campo: c.campo, stato: 'attenzione', note: scorta
+    ? `Antimicrobico per scorta: passati i 5 giorni, può valere fino al ${fine30} (30 giorni). Verifica su Vetinfo.`
+    : `Scaduta il ${fine5} se è per il proprietario (5 giorni, antimicrobico); se è per scorta può valere fino al ${fine30}. Verifica su Vetinfo.` };
+}
+
 // ── Controlli del sistema sulla ricetta ──────────────────────────────────
 
 const _VET_SPECIE = [[/\b(CAN[EI]|CAGN\w*)\b/, 'CANI'], [/\bGATT\w*\b/, 'GATTI'], [/\bCONIGLI\w*\b/, 'CONIGLI'], [/\bFURETT\w*\b/, 'FURETTI'],
@@ -243,17 +278,27 @@ function _vetValiditaVariabile(nome, durate, dubbio, { data, stato, oggi }) {
   return breve.stato === 'info' ? { campo, stato: 'info', note: `Nei termini per tutte le confezioni con questo nome.${dubbio ? ' Se Vetinfo lo tratta come antimicrobico vale 5 giorni.' : ''}` } : varia;
 }
 
+function _vetVietato(nome) {
+  return { campo: `Riservato all'uomo — ${nome}`, stato: 'errore', bloccante: true, note: 'Antimicrobico riservato all\'uomo: non prescrivibile né dispensabile per animali, nemmeno in deroga o per scorta (Reg. UE 2022/1255).' };
+}
+
 // r = risposta di Gemini (righe, ricetta). Le voci 'info' non cambiano l'esito.
 function controlliVeterinari(r, { db, stato, data, oggi, farmaciModulo, farmacoScritto } = {}) {
   const ric = r && r.ricetta && typeof r.ricetta === 'object' ? r.ricetta : {};
   let righe = (r && Array.isArray(r.righe) ? r.righe : []).filter(x => x && (x.farmaco || x.aic));
   if (!righe.length) righe = [...new Set((farmaciModulo || []).map(n => String(n || '').trim()).filter(Boolean))].map(farmaco => ({ farmaco }));
-  if (!db) return [{ campo: 'Prontuario veterinario', stato: 'attenzione', note: 'Dati non caricati: verifica a mano scadenza (5 giorni antimicrobici, 30 giorni, 6 mesi se ripetibile) e regime.' }];
 
-  // Nome scritto dal farmacista: prevale su quello letto male, se e' un veterinario.
+  // Nome scritto dal farmacista: prevale su quello letto male, se e' un veterinario
+  // o un antimicrobico riservato all'uomo.
   const scritto = _vetNorm(farmacoScritto);
-  if (scritto && !righe.some(x => _vetPrimo(x.farmaco) === _vetPrimo(farmacoScritto)) && vetTrovaRiga({ farmaco: farmacoScritto }, db)) {
+  if (scritto && !righe.some(x => _vetPrimo(x.farmaco) === _vetPrimo(farmacoScritto)) && (vetRiservatoUomo(farmacoScritto) || vetTrovaRiga({ farmaco: farmacoScritto }, db))) {
     righe = righe.length <= 1 ? [{ farmaco: farmacoScritto }] : [...righe, { farmaco: farmacoScritto }];
+  }
+
+  if (!db) {
+    // Il divieto non dipende dal prontuario: si controlla anche senza dati.
+    const vietati = righe.filter(x => vetRiservatoUomo(`${x.farmaco || ''} ${x.principio_attivo || ''}`)).map(x => _vetVietato(String(x.farmaco || x.aic).trim()));
+    return [...vietati, { campo: 'Prontuario veterinario', stato: 'attenzione', note: 'Dati non caricati: verifica a mano scadenza (5 giorni antimicrobici, 30 giorni, 6 mesi se ripetibile) e regime.' }];
   }
 
   const out = [];
@@ -267,17 +312,19 @@ function controlliVeterinari(r, { db, stato, data, oggi, farmaciModulo, farmacoS
     const generico = pp && !perAic && pp.some(p => _vetNorm(p.principi).split(' ').includes(_vetPrimo(nome)));
     if (!pp || generico) {
       soloSezA = soloLiberi = false;
-      const sostanza = `${nome} ${riga.principio_attivo || ''}`;
+      const sostanza = `${nome} ${riga.principio_attivo || ''}`, uomo = vetRiservatoUomo(sostanza);
       out.push(generico
         ? { campo: `Nome generico — ${nome}`, stato: 'info', note: 'Esiste sia veterinario sia umano: controlla l\'AIC. Il farmaco umano è uso in deroga.' }
-        : { campo: `Farmaco non veterinario — ${nome}`, stato: 'info', note: 'Non trovato nel prontuario veterinario: se è un farmaco umano è uso in deroga (di norma indicato nelle note della REV).' });
+        : { campo: `Farmaco non veterinario — ${nome}`, stato: 'info', note: 'Non trovato nel prontuario veterinario: se è un farmaco umano è uso in deroga (di norma indicato nelle note della REV).' + (uomo || String(riga.principio_attivo || '').trim() ? '' : ' Se è un antimicrobico, controlla che non sia riservato all\'uomo (vietato per animali).') });
+      if (uomo) out.push(_vetVietato(nome));
       const opz = { data, stato, oggi, certo: false };
-      const v = _vetControlloValidita(nome, vetSostanzaAntimicrobica(sostanza) ? '5g' : '30g', opz);
+      const v = uomo ? _vetControlloValidita(nome, '5g', opz)
+        : _vetValidita(nome, vetSostanzaAntimicrobica(sostanza) ? '5g' : '30g', ric.scopo, opz);
       if (v.stato === 'info' && !vetSostanzaAntimicrobica(sostanza)) {
         v.note += ' Se è un antimicrobico vale 5 giorni.';
         if (!generico && !String(riga.principio_attivo || '').trim() && _vetControlloValidita(nome, '5g', opz).stato !== 'info') v.stato = 'attenzione';
       }
-      out.push(v);
+      if (!uomo || v.stato !== 'info') out.push(v); // niente "spedibile" se e' vietato
       if (vetSostanzaStupefacente(sostanza)) dubbia(nome);
       continue;
     }
@@ -291,13 +338,16 @@ function controlliVeterinari(r, { db, stato, data, oggi, farmaciModulo, farmacoS
     if (regimi.length === 1 && regimi[0] === 'libero') {
       out.push({ campo: `Regime — ${nome}`, stato: 'info', note: 'Non richiede ricetta veterinaria.' });
     } else if (durate.length === 1 && durate[0]) {
-      const c = _vetControlloValidita(nome, durate[0], { data, stato, oggi, certo: true });
+      const c = _vetValidita(nome, durate[0], ric.scopo, { data, stato, oggi, certo: true });
       if (durate[0] !== '5g' && pp.some(p => _vetAnti(p) === 'verificare') && c.stato === 'info') {
         c.note += ' Se Vetinfo lo tratta come antimicrobico vale 5 giorni.';
       }
       out.push(c);
     } else {
-      out.push(_vetValiditaVariabile(nome, durate, pp.some(p => _vetAnti(p) === 'verificare'), { data, stato, oggi }));
+      const c = _vetValiditaVariabile(nome, [...new Set(durate.map(d => _vetDurataScopo(d, ric.scopo)))], pp.some(p => _vetAnti(p) === 'verificare'), { data, stato, oggi });
+      const s30 = vetScadenza(data, '30g');
+      if (ric.scopo === 'non_leggibile' && c.stato === 'info' && stato !== 'gia-spedita' && s30 && _vetData(oggi || new Date()) > s30.ultimo) c.note += ' Se è per scorta vale 30 giorni.';
+      out.push(c);
     }
 
     if (sezioni.length > 1 && sezioni.some(Boolean)) {
@@ -364,12 +414,17 @@ function vetAdempimenti(p) {
     if (durata) {
       aa.push({ tipo: 'obbligo', testo: `Controllare la data: la ricetta vale ${VET_DURATE[durata].testo}, giorno di emissione compreso.`, fonte: fonte(durata === '5g' ? 'art. 105 Reg. UE 2019/6' : 'art. 28 D.Lgs. 218/2023') });
     }
+    if (durata) {
+      aa.push({ tipo: 'nota', testo: durata === '5g'
+        ? 'I 5 giorni valgono per la ricetta del proprietario. Se è per scorta del veterinario può valere 30 giorni: verificare su Vetinfo.'
+        : `Se la ricetta è per scorta del veterinario vale 30 giorni${durata === '6m' ? ', anche se il medicinale è ripetibile' : ''}.`, fonte: fonte('') });
+    }
     if (durata !== '5g' && _vetAnti(p) === 'verificare') aa.push({ tipo: 'nota', testo: 'Può essere trattato come antimicrobico: in quel caso vale 5 giorni. Verificare su Vetinfo.', fonte: fonte('') });
     if (r === 'ripetibile') aa.push({ tipo: 'nota', testo: 'Numero di confezioni ancora vendibili: fa fede quello indicato da Vetinfo.', fonte: fonte('') });
     aa.push({ tipo: 'obbligo', testo: 'Registrare la dispensazione su Vetinfo. La REV non va stampata né conservata.', fonte: fonte('') });
   }
   if (sez === 'A' || sez === 'B' || sez === 'C') aa.push({ tipo: 'obbligo', testo: `Stupefacente sez. ${sez}: annotare l'uscita nel registro di carico e scarico, con numero e data della ricetta.`, fonte: fonte('DPR 309/90') });
-  aa.push({ tipo: 'nota', testo: 'Sostituzione solo con un equivalente dell\'elenco ministeriale, più conveniente o se il prescritto manca, informando il cliente. Non serve l\'assenso del veterinario. Mai con un farmaco "analogo".', fonte: fonte('art. 25 D.Lgs. 218/2023') });
+  aa.push({ tipo: 'nota', testo: 'Sostituzione solo con un equivalente, più conveniente o se il prescritto manca, informando il cliente. Il Ministero rimanda al suo elenco degli equivalenti; per Federfarma va bene anche un farmaco identico fuori elenco. Non serve l\'assenso del veterinario. Mai con un farmaco "analogo".', fonte: fonte('art. 25 D.Lgs. 218/2023') });
   return aa;
 }
 
@@ -403,7 +458,8 @@ FORMATO:
 - RICETTA DI UN ALTRO PAESE UE: valida se contiene tutti gli elementi obbligatori (Reg. UE 2019/6 art. 105 par. 5); non si registra su Vetinfo; conservarne l'originale o una copia. Per un farmaco umano in deroga la validita' e' incerta: "attenzione".
 
 REGOLE:
-- La validita' (5 giorni, 30 giorni, 6 mesi) la calcola il SISTEMA dopo la tua analisi: NON aggiungere controlli sulla scadenza. Lo stesso per sezione degli stupefacenti, registro e specie autorizzate.
+- La validita' (5 giorni, 30 giorni, 6 mesi) la calcola il SISTEMA dopo la tua analisi: NON aggiungere controlli sulla scadenza. Lo stesso per sezione degli stupefacenti, registro, specie autorizzate e antimicrobici riservati all'uomo.
+- "scopo" della ricetta: "scorta" solo se e' scritto che e' per scorta (propria, di struttura o di impianto) o approvvigionamento del veterinario; "proprietario" se sono indicati l'animale o il suo proprietario; altrimenti "non_leggibile".
 - Un elemento obbligatorio che non vedi su una REV: "attenzione" con nota "verificare su Vetinfo", NON "errore". Il sistema non consente di emettere REV irregolari e la legge non prevede l'invalidita' per un elemento mancante.
 - USO IN DEROGA (farmaco umano, di un'altra specie o indicazione, galenico): se non e' dichiarato nelle note usa "info", la ricetta resta valida.
 - SOSTITUZIONE (art. 25 D.Lgs. 218/2023): il farmacista puo' sostituire con un equivalente (stessi principi attivi, dose, forma, specie e indicazione) senza assenso del veterinario, informando il cliente. MAI con un farmaco "analogo" (principio attivo o forma diversi). Per un farmaco umano in deroga valgono le regole dei generici umani.
@@ -456,6 +512,6 @@ function caricaVeterinari() {
 
 // ── Export per browser + Node ────────────────────────────────────────────
 
-const _vetExports = { vetSezioneDubbia, vetCerca, vetRaggruppa, vetTrovaRiga, vetAntimicrobico, vetSezione, vetRegime, vetRiservato, vetDurata, vetScadenza, vetScadenzaFarmaco, vetTitolo, vetAdempimenti, controlliVeterinari, promptVeterinario, caricaVeterinari };
+const _vetExports = { vetSezioneDubbia, vetCerca, vetRaggruppa, vetTrovaRiga, vetAntimicrobico, vetSezione, vetRegime, vetRiservato, vetRiservatoUomo, vetDurata, vetScadenza, vetScadenzaFarmaco, vetTitolo, vetAdempimenti, controlliVeterinari, promptVeterinario, caricaVeterinari };
 Object.assign(globalThis, _vetExports);
 if (typeof module !== 'undefined' && module.exports) module.exports = _vetExports;
