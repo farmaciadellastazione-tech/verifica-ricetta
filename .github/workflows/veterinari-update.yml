@@ -1,0 +1,156 @@
+name: Aggiornamento prontuario veterinario
+
+# Ogni lunedì scarica l'open data "Farmaci veterinari" del Ministero della Salute
+# e, se ci sono novità, apre/aggiorna una PR su `dev` che tocca SOLO
+# veterinari-db.json. La PR NON viene unita in automatico: serve l'ok del
+# farmacista. Dopo l'unione in dev il job "bump" aggiorna build e cache PWA; da
+# dev va in produzione con la propagazione della pipeline FOFI o a mano.
+# Nessun secret: i dati sono pubblici.
+
+on:
+  schedule:
+    # Lunedì, tre tentativi (05:23, 08:23 e 11:23 UTC): GitHub salta o ritarda
+    # molte corse. Quelle in più non trovano novità e non fanno nulla.
+    - cron: '23 5-11/3 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths: [veterinari-db.json]
+
+concurrency:
+  group: veterinari-update-${{ github.event_name == 'push' && 'bump' || 'update' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: auto/veterinari-update
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - run: npm ci
+
+      - name: Cerca la PR aperta
+        id: pr
+        run: |
+          set -euo pipefail
+          REPO="${{ github.repository }}"
+          RESP=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$REPO/pulls?head=${REPO%%/*}:$BRANCH&base=dev&state=open") \
+            || { echo "::error::API GitHub non raggiungibile, mi fermo"; exit 1; }
+          PR=$(echo "$RESP" | jq -r '.[0].number // empty')
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
+          cp veterinari-db.json "$RUNNER_TEMP/base.json"
+          if [ -n "$PR" ]; then
+            git fetch origin "$BRANCH"
+            # Commit non del bot = correzioni fatte a mano: il force-push le cancellerebbe.
+            if git log --no-merges --format=%an "origin/dev..origin/$BRANCH" | grep -qvx veterinari-update-bot; then
+              echo "::error::la PR #$PR contiene correzioni fatte a mano: uniscila o chiudila, poi riparto"; exit 1
+            fi
+            git show "origin/$BRANCH:veterinari-db.json" > "$RUNNER_TEMP/proposto.json"
+          fi
+
+      - name: Scarica i dati del Ministero
+        id: dati
+        run: |
+          EXTRA=()
+          if [ -f "$RUNNER_TEMP/proposto.json" ]; then EXTRA=(--gia-proposto "$RUNNER_TEMP/proposto.json"); fi
+          set +e
+          node tools/build-veterinari-db.mjs --write --base "$RUNNER_TEMP/base.json" --report "$RUNNER_TEMP/report.md" "${EXTRA[@]}"
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$code" -eq 4 ]; then
+            API="https://api.github.com/repos/${{ github.repository }}"
+            PR="${{ steps.pr.outputs.number }}"
+            jq -n '{state:"closed"}' | curl -sf --retry 3 -X PATCH -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/json" "$API/pulls/$PR" -d @- >/dev/null
+            echo "::notice::PR #$PR chiusa: il Ministero è tornato ai dati già in uso"
+            echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$code" -ne 0 ]; then echo "::error::dati del Ministero non aggiornati (codice $code)"; exit "$code"; fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # Se i test falliscono la PR si apre lo stesso, ma lo dice: può essere solo
+      # un medicinale usato nei test che il Ministero ha tolto o modificato.
+      - name: Test
+        id: test
+        if: steps.dati.outputs.changed == 'true'
+        continue-on-error: true
+        run: npm test
+
+      - name: Apri/aggiorna la Pull Request su dev (senza unirla)
+        if: steps.dati.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          REPO="${{ github.repository }}"
+          API="https://api.github.com/repos/$REPO"
+          PR="${{ steps.pr.outputs.number }}"
+          if [ "${{ steps.test.outcome }}" = "success" ]; then ESITO="✅ Test superati."; else ESITO="❌ **TEST FALLITI: non unire prima di aver controllato.**"; fi
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY" # elenco completo
+          TESTO=$(cat "$RUNNER_TEMP/report.md")
+          # GitHub accetta al massimo 65.536 caratteri nel testo di una PR
+          if [ "${#TESTO}" -gt 60000 ]; then TESTO="${TESTO:0:60000}"$'\n\n'"⚠️ **Elenco troncato: quello completo è nel riepilogo della corsa (Actions).**"; fi
+          BODY=$(printf '%s\n\n%s\n\n🤖 Aggiornamento automatico (workflow veterinari-update)' "$ESITO" "$TESTO")
+          # Prima il testo, poi i dati: se l'API non risponde la corsa dopo riprova
+          # tutto, e la PR non resta con "Test superati" di dati vecchi.
+          if [ -n "$PR" ]; then
+            jq -n --arg body "$BODY" '{body:$body}' \
+              | curl -sf --retry 3 -X PATCH -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/json" "$API/pulls/$PR" -d @- >/dev/null
+          fi
+          git config user.name "veterinari-update-bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/$REPO.git"
+          git checkout -B "$BRANCH"
+          git add veterinari-db.json
+          git commit -m "Prontuario veterinario: aggiornamento dal Ministero (da confermare)"
+          git push -f origin "$BRANCH"
+          if [ -n "$PR" ]; then
+            echo "PR #$PR aggiornata."
+          else
+            jq -n --arg body "$BODY" --arg head "$BRANCH" \
+              '{title:"Prontuario veterinario: aggiornamento dal Ministero (da confermare)", head:$head, base:"dev", body:$body}' \
+              | curl -sf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/json" "$API/pulls" -d @- \
+              | jq -r '"PR #\(.number) aperta."'
+          fi
+
+  # Dopo il merge della PR in dev: build + cache PWA, altrimenti le PWA
+  # installate continuano a usare il veterinari-db.json vecchio.
+  bump:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Bump versione + cache PWA
+        run: |
+          set -e
+          git config user.name "veterinari-update-bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin dev && git reset -q --hard origin/dev
+            node tools/bump-build.mjs
+            git commit -qam "Bump build: prontuario veterinario aggiornato"
+            if git push origin HEAD:dev; then exit 0; fi
+            echo "dev è cambiato nel frattempo, riprovo"
+            sleep 5
+          done
+          echo "::error::push del bump non riuscito"; exit 1
