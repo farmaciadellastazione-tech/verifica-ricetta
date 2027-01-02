@@ -59,6 +59,8 @@
   .photo-btn-largo.attivo { border-style: solid; border-color: var(--teal-400); background: var(--teal-50); }
   .scanner-stato { font-size: 15px; color: var(--text-sec); margin-top: 10px; line-height: 1.45; }
   .scanner-stato button { font: inherit; font-weight: 600; color: var(--teal-600); background: var(--teal-50); border: 0.5px solid var(--teal-100); border-radius: 20px; padding: 6px 14px; margin-top: 8px; cursor: pointer; }
+  .scanner-stato .scanner-avvia { display: block; width: 100%; font-size: 18px; font-weight: 700; color: #fff; background: var(--teal-400); border: none; border-radius: var(--radius-lg); padding: 14px; }
+  .scanner-stato .scanner-avvia:disabled { opacity: 0.5; cursor: default; }
   .photo-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .conferma-visiva-select { font-family: var(--font); font-size: 17px; font-weight: 500; color: var(--text); border: 0.5px solid var(--border-sec); border-radius: var(--radius); padding: 11px 12px; background: #FFF9E8; outline: none; width: 100%; transition: border-color 0.15s; }
   .conferma-visiva-select:focus { border-color: var(--teal-400); }
@@ -409,6 +411,7 @@
       </div>
       <div class="scanner-stato" id="scanner-stato" role="status" hidden>
         <div id="scanner-testo"></div>
+        <button type="button" class="scanner-avvia" id="scanner-avvia" onclick="avviaScansione()" style="display:none;">▶ Scansiona ora</button>
         <button type="button" id="scanner-cartella" onclick="scegliCartellaScanner()"></button>
       </div>
       <div class="img-thumbs" id="img-thumbs"></div>
@@ -570,7 +573,7 @@
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 205;
+const APP_BUILD = 206;
 const APP_BUILD_DATE = '02/01/2027';
 
 let tipoSelezionato = 'bianca';
@@ -956,6 +959,7 @@ function mostraStatoScanner(testo, cartella) {
 function aggiornaBtnScanner() {
   const attivo = !!scanSessione;
   document.getElementById('btn-scanner').classList.toggle('attivo', attivo);
+  document.getElementById('scanner-avvia').style.display = attivo ? '' : 'none';
   document.getElementById('btn-scanner-label').textContent = attivo ? '⏹ Ferma lo scanner' : '🖨️ Da scanner';
   document.getElementById('btn-scanner-sub').textContent = attivo ? 'In attesa delle scansioni...' : 'Carica le scansioni appena arrivano sul PC';
 }
@@ -969,6 +973,18 @@ function fermaScanner(testo) {
   scanSessione = null;
   aggiornaBtnScanner();
   mostraStatoScanner([testo, avviso].filter(Boolean).join(' '), '');
+}
+
+// Avvia la HP con il collegamento scansiona-ricetta: registrato in Windows su
+// questo PC (fuori dal repo: esegue sempre lo stesso comando, senza parametri).
+// Dove non e' registrato non succede nulla e si scansiona dal programma dello scanner.
+function avviaScansione() {
+  if (!scanSessione || !scanSessione.stato) return;
+  const b = document.getElementById('scanner-avvia');
+  b.disabled = true; // un doppio clic non deve avviare due scansioni
+  b.textContent = '⏳ Avvio dello scanner...';
+  setTimeout(() => { b.disabled = false; b.textContent = '▶ Scansiona ora'; }, 8000);
+  location.href = 'scansiona-ricetta:avvia';
 }
 
 async function premutoScanner() {
@@ -1035,7 +1051,7 @@ async function avviaScanner(dir) {
   }
   if (s !== scanSessione) return;
   const p = s.stato.precedenti;
-  mostraStatoScanner(`Pronto: scansiona ora la ricetta (cartella "${dir.name}").` +
+  mostraStatoScanner(`Pronto: metti la ricetta sul vetro e premi "Scansiona ora" (cartella "${dir.name}").` +
     (p ? ` ⚠ Nella cartella ${plurale(p, "c'è già 1 file, che non carico", `ci sono già ${p} file, che non carico`)}: se non ${plurale(p, 'serve, cancellalo', 'servono, cancellali')}.` : ''), '📁 Cambia cartella');
   cicloScanner(s);
 }
