@@ -104,7 +104,8 @@
   .fonti { margin-top: 1.5rem; font-size: 13px; color: var(--text-sec); background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; line-height: 1.55; }
   .fonti a { color: var(--teal-600); font-weight: 600; }
   .footer { text-align: center; font-size: 13px; color: var(--text-ter); margin-top: 2rem; line-height: 1.6; }
-</style>
+    .vet-titolo { font-weight: 700; margin: 18px 0 8px; }
+  </style>
 </head>
 <body>
 <div class="container">
@@ -112,7 +113,7 @@
   <div class="page-header">
     <div class="logo">Farmacia della Stazione — La Spezia</div>
     <h1>💊 Che ricetta serve?</h1>
-    <p>Scrivi il nome del farmaco, passa il codice AIC con il lettore oppure fotografa la confezione.</p>
+    <p>Farmaci umani e veterinari. Scrivi il nome del farmaco, passa il codice AIC con il lettore oppure fotografa la confezione.</p>
   </div>
 
   <div class="search-bar">
@@ -127,11 +128,14 @@
   <div class="results" id="results"></div>
   <button type="button" id="altri-btn" class="altri-btn" style="display:none">Mostra anche le altre forme</button>
 
+  <div class="results" id="vet-results"></div>
+
   <div class="fonti">
     <b>Fonti.</b> Regime di dispensazione, classe, piano terapeutico e commercializzazione: Banca Dati Farmaci AIFA, consultata in tempo reale (<a href="https://medicinali.aifa.gov.it" target="_blank" rel="noopener">medicinali.aifa.gov.it</a>).
     DPC: <span id="fonte-dpc">elenco regionale</span>.
     Sezione stupefacenti: ricavata dal regime AIFA e dal principio attivo (DPR 309/90), da verificare nella Tabella dei medicinali.
-    Note AIFA: non indicate qui.
+    Note AIFA: non indicate qui.<br>
+    Medicinali veterinari: open data del <a href="https://www.dati.salute.gov.it/it/dataset/farmaci-veterinari/" target="_blank" rel="noopener">Ministero della Salute</a> (licenza IODL 2.0), aggiornati al <span id="vet-aggiornato">—</span>.
   </div>
 
   <div class="footer">
@@ -146,7 +150,7 @@
 <script src="farmaci-core.js"></script>
 <script>
 // ─── Versioning (allineato a index.html) ──────────────────────────────
-const APP_BUILD = 207;
+const APP_BUILD = 208;
 const APP_BUILD_DATE = '02/01/2027';
 document.getElementById('app-version').textContent = `Build ${APP_BUILD} · ${APP_BUILD_DATE}`;
 
@@ -165,6 +169,7 @@ const qInput = document.getElementById('q');
 const statoBox = document.getElementById('stato');
 const resultsBox = document.getElementById('results');
 const altriBtn = document.getElementById('altri-btn');
+const vetBox = document.getElementById('vet-results');
 
 function escHtml(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
@@ -192,6 +197,8 @@ async function cerca(input, { dosaggio = '', nota = '', letto = null } = {}) {
   const testo = farmaciTestoRicerca(input);
   const n = ++richiestaN;
   altriBtn.style.display = 'none';
+  vetBox.innerHTML = '';
+  vetTrovati = 0;
   if (testo.length < 3) {
     ricerca = null;
     resultsBox.innerHTML = '';
@@ -199,6 +206,16 @@ async function cerca(input, { dosaggio = '', nota = '', letto = null } = {}) {
     return null;
   }
   scriviStato(`${nota ? nota + '<br>' : ''}⏳ Cerco “${escHtml(testo)}” nella banca dati AIFA…`);
+  const vet = cercaVeterinari(testo, n);
+  // AIC di un medicinale veterinario: l'AIFA non lo conosce, inutile chiederlo.
+  if (/^\d{9}$/.test(testo) && await vet) {
+    if (n !== richiestaN) return null;
+    ricerca = null;
+    resultsBox.innerHTML = '';
+    scriviStato(`${nota ? nota + '<br>' : ''}Medicinale veterinario, AIC ${escHtml(testo)}`);
+    return { prodotti: [], vet: true };
+  }
+  if (n !== richiestaN) return null;
   try {
     const r = await farmaciCercaAifa(testo);
     if (n !== richiestaN) return null;
@@ -213,6 +230,62 @@ async function cerca(input, { dosaggio = '', nota = '', letto = null } = {}) {
     console.warn('[Verifica] ricerca AIFA:', e);
     return null;
   }
+}
+
+// ─── Medicinali veterinari (veterinari-core.js + veterinari-db.json) ──
+// Ricerca locale, indipendente dall'AIFA: resta anche se l'AIFA non risponde.
+let vetTrovati = 0;
+const VET_MAX_GRUPPI = 12;
+// Modulo e dati si caricano alla prima ricerca, non all'apertura della pagina.
+let vetModulo = null;
+function caricaModuloVet() {
+  if (!vetModulo) {
+    vetModulo = new Promise((ok, ko) => {
+      const s = document.createElement('script');
+      s.src = 'veterinari-core.js';
+      s.onload = ok;
+      s.onerror = () => ko(new Error('veterinari-core.js non caricato'));
+      document.head.appendChild(s);
+    }).catch(e => { vetModulo = null; throw e; });
+  }
+  return vetModulo.then(() => caricaVeterinari()).catch(e => { console.warn('[Verifica] veterinari:', e); return null; });
+}
+async function cercaVeterinari(testo, n) {
+  const db = await caricaModuloVet();
+  if (n !== richiestaN) return 0;
+  if (!db) {
+    vetBox.innerHTML = '<div class="empty">Medicinali veterinari: dati non caricati, controlla la connessione e ripeti la ricerca.</div>';
+    return 0;
+  }
+  document.getElementById('vet-aggiornato').textContent = db.aggiornato;
+  const gruppi = vetRaggruppa(vetCerca(testo, db, 400).prodotti);
+  vetTrovati = gruppi.length;
+  if (!gruppi.length) return 0;
+  const altri = gruppi.length - VET_MAX_GRUPPI;
+  vetBox.innerHTML = `<div class="vet-titolo">🐾 Medicinali veterinari</div>`
+    + gruppi.slice(0, VET_MAX_GRUPPI).map(renderVeterinario).join('')
+    + (altri > 0 ? `<div class="empty">Altri ${altri} medicinali veterinari: scrivi il nome completo per restringere.</div>` : '');
+  if (ricerca) render(); // l'AIFA ha gia' risposto: aggiorna "Nessun medicinale"
+  return vetTrovati;
+}
+
+function renderVeterinario(p) {
+  const { livello, titolo } = vetTitolo(p);
+  const sez = vetSezione(p);
+  const lista = `<ul>${p.confezioni.map(c =>
+    `<li>${escHtml(c.descrizione || 'confezione')} <span class="aic">AIC ${escHtml(c.aic)}</span>${c.cessata ? `<span class="tag carente">fuori commercio dal ${escHtml(c.cessata)}</span>` : ''}</li>`).join('')}</ul>`;
+  const conf = p.confezioni.length <= 3 ? `<div class="conf">${lista}</div>`
+    : `<details class="conf"><summary>${p.confezioni.length} confezioni</summary>${lista}</details>`;
+  return `<div class="prod">
+    <div class="prod-nome">${escHtml(p.nome)}</div>
+    <div class="prod-sub">${escHtml([capitalizza(p.sostanze), p.atc ? `ATC ${p.atc}` : ''].filter(Boolean).join(' — '))}</div>
+    <div class="esito liv-${livello}">
+      <div class="esito-titolo">${ICONA_LIVELLO[livello] || ''} ${escHtml(titolo)}</div>
+      ${p.specie ? `<div class="riga">Specie: ${escHtml(p.specie.toLowerCase())}</div>` : ''}
+      ${sez ? `<div class="riga stupe">⚠️ <b>Stupefacente — Tabella dei medicinali sez. ${sez}</b></div>` : ''}
+      ${renderAdempimenti(vetAdempimenti(p), 'Per un uso diverso da quello autorizzato (specie o indicazione) è il veterinario a prescrivere in deroga.')}${conf}
+    </div>
+  </div>`;
 }
 
 function mostraAltreForme() {
@@ -234,7 +307,7 @@ function rigaConfezione(c) {
 
 // Adempimenti del farmacista (farmaciAdempimenti): elenco a spunta con la fonte.
 const TAG_ADEMPIMENTO = { ssn: 'SSN', 'buona-pratica': 'buona pratica' };
-function renderAdempimenti(aa) {
+function renderAdempimenti(aa, nota = 'Principali adempimenti per questo regime: non copre tutti i casi (preparazioni magistrali, uso in animali con ricetta veterinaria, requisiti della ricetta SSN).') {
   if (!aa.length) return '';
   const voci = aa.map(a => {
     const tag = TAG_ADEMPIMENTO[a.tipo] ? `<span class="tag-ad ${a.tipo}">${TAG_ADEMPIMENTO[a.tipo]}</span>` : '';
@@ -243,7 +316,7 @@ function renderAdempimenti(aa) {
   return `<div class="adempimenti">
     <div class="adempimenti-titolo">📋 Cosa deve fare il farmacista</div>
     <ul>${voci}</ul>
-    <div class="adempimenti-nota">Principali adempimenti per questo regime: non copre tutti i casi (preparazioni magistrali, ricetta veterinaria, requisiti della ricetta SSN).</div>
+    <div class="adempimenti-nota">${nota}</div>
   </div>`;
 }
 
@@ -315,7 +388,7 @@ function render() {
   scriviStato(`${nota ? nota + '<br>' : ''}${stato}`);
   resultsBox.innerHTML = lista.length
     ? lista.map(renderProdotto).join('')
-    : `<div class="empty">Nessun medicinale trovato per “${escHtml(testo)}”.<br>Prova con il solo nome commerciale, il principio attivo o il codice AIC.</div>`;
+    : `<div class="empty">Nessun medicinale ${vetTrovati ? 'per uso umano ' : ''}trovato per “${escHtml(testo)}”.<br>Prova con il solo nome commerciale, il principio attivo o il codice AIC.</div>`;
   const mostraBtn = altri.length > 0 && !ricerca.tutte;
   altriBtn.textContent = altri.length === 1 ? 'Mostra anche l\'altra forma' : `Mostra anche le altre ${altri.length} forme`;
   altriBtn.style.display = mostraBtn ? 'block' : 'none';
@@ -408,6 +481,7 @@ fotoInput.addEventListener('change', async () => {
   fotoBtn.disabled = true;
   richiestaN++; // annulla eventuali ricerche in corso
   resultsBox.innerHTML = '';
+  vetBox.innerHTML = '';
   altriBtn.style.display = 'none';
   scriviStato('⏳ Leggo la confezione dalla foto…');
   try {
@@ -425,7 +499,7 @@ fotoInput.addEventListener('change', async () => {
     qInput.value = testo;
     let r = await cerca(testo, { dosaggio: letto.dosaggio, nota, letto });
     // AIC letto male o non trovato: riprovo con il nome.
-    if (r && !r.prodotti.length && letto.aic && (letto.nome || letto.principio_attivo)) {
+    if (r && !r.vet && !r.prodotti.length && letto.aic && (letto.nome || letto.principio_attivo)) {
       qInput.value = letto.nome || letto.principio_attivo;
       r = await cerca(qInput.value, { dosaggio: letto.dosaggio, nota: nota + ' — AIC non trovato, cerco per nome', letto });
     }
