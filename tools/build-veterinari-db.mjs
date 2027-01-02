@@ -6,7 +6,9 @@
 //      node tools/build-veterinari-db.mjs file.csv --aggiornato gg/mm/aaaa [--write]
 //      --base vecchio.json   confronta: uscita 3 se i dati sono gli stessi, errore
 //                            se mancano troppe confezioni; --gia-proposto pr.json
-//                            idem per i dati di una PR aperta; --report file.md
+//                            idem per i dati di una PR aperta (uscita 4 se la PR
+//                            e' superata: il Ministero e' tornato ai dati di base);
+//                            --report file.md
 // Ogni settimana lo esegue .github/workflows/veterinari-update.yml.
 // Dopo --write: node tools/bump-build.mjs (cache PWA) e i test.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -81,44 +83,56 @@ export function costruisciDb(righe, { aggiornato } = {}) {
 function perAic(db) {
   const m = new Map();
   for (const p of db.prodotti) {
-    for (const c of p[7]) m.set(c[0], { aic: c[0], nome: p[0], modalita: db.modalita[p[5]], info: db.info[p[6]], atc: p[2], specie: db.specie[p[3]] });
+    for (const c of p[7]) {
+      m.set(c[0], { aic: c[0], nome: p[0], modalita: db.modalita[p[5]], info: db.info[p[6]], atc: p[2], specie: db.specie[p[3]],
+        principi: db.principi[p[1]], ditta: db.ditte[p[4]], descrizione: c[1], cessata: c[2] || '' });
+    }
   }
   return m;
 }
 export function stessiDati(a, b) {
-  const s = d => JSON.stringify({ ...d, aggiornato: '' });
+  // per AIC: l'ordine delle righe nel file del Ministero non conta
+  const s = d => JSON.stringify([...perAic(d).values()].sort((x, y) => x.aic.localeCompare(y.aic)));
   return s(a) === s(b);
 }
 export function calo(a, b) {
   const n = perAic(a).size;
   return n ? Math.max(0, (n - perAic(b).size) / n) : 0;
 }
-// Cambi che contano in farmacia: tipo di ricetta, stupefacenti/riservati, ATC (validita'), specie.
+// Cambi che contano in farmacia: tipo di ricetta, ATC (validita'), principio attivo,
+// stupefacenti/riservati (note), specie, nome. Gli altri (ditta, descrizione, commercio) si contano.
+const CAMPI = [['modalita', 'ricetta'], ['atc', 'ATC'], ['principi', 'principio attivo'], ['info', 'note'], ['specie', 'specie'], ['nome', 'nome']];
+// Testo esterno in una PR pubblica: niente menzioni, link o codice. Ogni valore ha il suo limite.
+function _pulito(s) {
+  return String(s || '').replace(/[@`<>[\]*_|#]/g, ' ').replace(/https?:\/\//g, '').replace(/\s+/g, ' ').trim().slice(0, 400);
+}
 export function confrontaDb(a, b) {
   const A = perAic(a), B = perAic(b);
-  const cambiati = [];
+  const cambiati = [], minori = [];
   for (const [aic, x] of B) {
     const v = A.get(aic);
     if (!v) continue;
-    const cosa = [['modalita', 'ricetta'], ['info', 'note'], ['atc', 'ATC'], ['specie', 'specie']]
-      .filter(([k]) => v[k] !== x[k]).map(([k, n]) => `${n}: ${v[k] || 'nessuna'} → ${x[k] || 'nessuna'}`).join('; ');
+    const cosa = CAMPI.filter(([k]) => v[k] !== x[k])
+      .map(([k, n]) => `${n}: ${_pulito(v[k]) || 'nessuna'} → ${_pulito(x[k]) || 'nessuna'}`).join('; ');
     if (cosa) cambiati.push({ ...x, cosa });
+    else if (['ditta', 'descrizione', 'cessata'].some(k => v[k] !== x[k])) minori.push(x);
   }
-  return { nuovi: [...B.values()].filter(x => !A.has(x.aic)), tolti: [...A.values()].filter(x => !B.has(x.aic)), cambiati };
+  return { nuovi: [...B.values()].filter(x => !A.has(x.aic)), tolti: [...A.values()].filter(x => !B.has(x.aic)), cambiati, minori };
 }
-// Testo per la PR (pubblica): i dati esterni non devono creare menzioni, link o codice.
+// Testo per la PR. I cambi da guardare si elencano tutti; nuovi e tolti fino a max.
 export function rapporto(a, b, max = 40) {
-  const pulito = s => String(s).replace(/[@`<>[\]*_|#]/g, ' ').replace(/https?:\/\//g, '').replace(/\s+/g, ' ').trim().slice(0, 300);
-  const { nuovi, tolti, cambiati } = confrontaDb(a, b);
-  const sezione = (titolo, voci) => {
+  const pulito = _pulito;
+  const { nuovi, tolti, cambiati, minori } = confrontaDb(a, b);
+  const sezione = (titolo, voci, max) => {
     const righe = [...new Set(voci)];
     return `### ${titolo}: ${righe.length || 'nessuno'}\n` + righe.slice(0, max).map(x => `- ${x}\n`).join('') +
       (righe.length > max ? `- … e altri ${righe.length - max}\n` : '');
   };
   return [`Prontuario veterinario del Ministero: dal ${pulito(a.aggiornato)} al ${pulito(b.aggiornato)} (${perAic(a).size} → ${perAic(b).size} confezioni).`,
-    sezione('Cambi di ricetta, stupefacenti, ATC o specie (da guardare)', cambiati.map(x => `${pulito(x.nome)} — ${pulito(x.cosa)}`)),
-    sezione('Medicinali con confezioni nuove', nuovi.map(x => `${pulito(x.nome)} — ${pulito(x.modalita || 'regime non indicato')}`)),
-    sezione('Medicinali con confezioni tolte', tolti.map(x => pulito(x.nome)))].join('\n\n');
+    sezione('Cambi di ricetta, ATC, principio attivo, note o specie (da guardare)', cambiati.map(x => `${pulito(x.nome)} — ${x.cosa}`), Infinity),
+    sezione('Medicinali con confezioni nuove', nuovi.map(x => `${pulito(x.nome)} — ${pulito(x.modalita || 'regime non indicato')}`), max),
+    sezione('Medicinali con confezioni tolte', tolti.map(x => pulito(x.nome)), max),
+    `Altre modifiche (ditta, descrizione, commercio): ${minori.length}`].join('\n\n');
 }
 
 // Il sito a volte non risponde: tre tentativi.
@@ -160,7 +174,13 @@ async function main() {
     const base = leggi(valore('--base'));
     const perso = calo(base, db);
     if (perso > CALO_MAX) throw new Error(`${Math.round(perso * 100)}% di confezioni in meno: file sospetto, non scrivo`);
-    if (stessiDati(base, db) || (valore('--gia-proposto') && stessiDati(leggi(valore('--gia-proposto')), db))) {
+    const proposto = valore('--gia-proposto') ? leggi(valore('--gia-proposto')) : null;
+    if (proposto && stessiDati(base, db) && !stessiDati(proposto, db)) {
+      console.log('La PR aperta è superata: il Ministero è tornato ai dati già in uso.');
+      process.exitCode = 4;
+      return;
+    }
+    if (stessiDati(base, db) || (proposto && stessiDati(proposto, db))) {
       console.log('Nessuna novità da proporre.');
       process.exitCode = 3;
       return;

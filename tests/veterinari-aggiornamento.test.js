@@ -52,3 +52,36 @@ describe('workflow veterinari-update.yml', () => {
   });
   it('nessun secret oltre al token di GitHub', () => { expect(wf).not.toMatch(/secrets\./); });
 });
+
+describe('dalla revisione del codice', () => {
+  const wf = readFileSync(new URL('../.github/workflows/veterinari-update.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  it('righe in altro ordine: nessuna novità', () => {
+    expect(stessiDati(A, db([r('GAMMA', '104000003'), r('BETA', '104000002'), r('ALFA', '104000001')]))).toBe(true);
+  });
+  it('cambio di principio attivo: nel rapporto', () => {
+    const X = db([r('ALFA', '104000001').replace('x - 1 MG', 'amoxicillina - 1 MG'), r('BETA', '104000002'), r('GAMMA', '104000003')]);
+    expect(rapporto(A, X)).toMatch(/ALFA — principio attivo: x - 1 MG → amoxicillina/);
+  });
+  it('cambi solo di descrizione o commercio: almeno il numero', () => {
+    const X = db([r('ALFA', '104000001').replace('1 CPR', '2 CPR'), r('BETA', '104000002'), r('GAMMA', '104000003')]);
+    expect(stessiDati(A, X)).toBe(false);
+    expect(rapporto(A, X)).toMatch(/Altre modifiche[^\n]*: 1/);
+  });
+  it('note lunghe: si leggono il valore nuovo e l\'ATC; nessun cambio nascosto', () => {
+    const lunga = 'nota '.repeat(50);
+    const tante = (info, atc) => db(Array.from({ length: 60 }, (_, i) => r('N' + i, String(104000100 + i), 'Ricetta ripetibile', info, atc)));
+    const t = rapporto(tante(lunga + 'Sezione A', 'QL01XE-X'), tante(lunga + 'Sezione D', 'QJ01CA-X'));
+    expect(t).toMatch(/Sezione D/);
+    expect(t).toMatch(/QJ01CA/);
+    expect(t).toMatch(/N59/);
+    expect(t).not.toMatch(/e altri/);
+  });
+  it('workflow: correzioni a mano salve, PR superata chiusa, testo aggiornato prima dei dati', () => {
+    expect(wf).toMatch(/git log[^\n]*--format=%an[^\n]*origin\/dev\.\.origin\/\$BRANCH/);
+    expect(wf).toMatch(/"\$code" -eq 4/);
+    expect(wf).toMatch(/state:"closed"/);
+    expect(wf.indexOf('-X PATCH')).toBeGreaterThan(0);
+    expect(wf.lastIndexOf('{body:$body}')).toBeLessThan(wf.indexOf('git push -f origin'));
+    expect(wf).toMatch(/GITHUB_STEP_SUMMARY/);
+  });
+});

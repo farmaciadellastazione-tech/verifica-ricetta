@@ -58,6 +58,10 @@ jobs:
           cp veterinari-db.json "$RUNNER_TEMP/base.json"
           if [ -n "$PR" ]; then
             git fetch origin "$BRANCH"
+            # Commit non del bot = correzioni fatte a mano: il force-push le cancellerebbe.
+            if git log --no-merges --format=%an "origin/dev..origin/$BRANCH" | grep -qvx veterinari-update-bot; then
+              echo "::error::la PR #$PR contiene correzioni fatte a mano: uniscila o chiudila, poi riparto"; exit 1
+            fi
             git show "origin/$BRANCH:veterinari-db.json" > "$RUNNER_TEMP/proposto.json"
           fi
 
@@ -71,6 +75,13 @@ jobs:
           code=$?
           set -e
           if [ "$code" -eq 3 ]; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$code" -eq 4 ]; then
+            API="https://api.github.com/repos/${{ github.repository }}"
+            PR="${{ steps.pr.outputs.number }}"
+            jq -n '{state:"closed"}' | curl -sf --retry 3 -X PATCH -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/json" "$API/pulls/$PR" -d @- >/dev/null
+            echo "::notice::PR #$PR chiusa: il Ministero è tornato ai dati già in uso"
+            echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           if [ "$code" -ne 0 ]; then echo "::error::dati del Ministero non aggiornati (codice $code)"; exit "$code"; fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
@@ -90,7 +101,17 @@ jobs:
           API="https://api.github.com/repos/$REPO"
           PR="${{ steps.pr.outputs.number }}"
           if [ "${{ steps.test.outcome }}" = "success" ]; then ESITO="✅ Test superati."; else ESITO="❌ **TEST FALLITI: non unire prima di aver controllato.**"; fi
-          BODY=$(printf '%s\n\n%s\n\n🤖 Aggiornamento automatico (workflow veterinari-update)' "$ESITO" "$(cat "$RUNNER_TEMP/report.md")")
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY" # elenco completo
+          TESTO=$(cat "$RUNNER_TEMP/report.md")
+          # GitHub accetta al massimo 65.536 caratteri nel testo di una PR
+          if [ "${#TESTO}" -gt 60000 ]; then TESTO="${TESTO:0:60000}"$'\n\n'"⚠️ **Elenco troncato: quello completo è nel riepilogo della corsa (Actions).**"; fi
+          BODY=$(printf '%s\n\n%s\n\n🤖 Aggiornamento automatico (workflow veterinari-update)' "$ESITO" "$TESTO")
+          # Prima il testo, poi i dati: se l'API non risponde la corsa dopo riprova
+          # tutto, e la PR non resta con "Test superati" di dati vecchi.
+          if [ -n "$PR" ]; then
+            jq -n --arg body "$BODY" '{body:$body}' \
+              | curl -sf --retry 3 -X PATCH -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/json" "$API/pulls/$PR" -d @- >/dev/null
+          fi
           git config user.name "veterinari-update-bot"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/$REPO.git"
@@ -99,8 +120,6 @@ jobs:
           git commit -m "Prontuario veterinario: aggiornamento dal Ministero (da confermare)"
           git push -f origin "$BRANCH"
           if [ -n "$PR" ]; then
-            jq -n --arg body "$BODY" '{body:$body}' \
-              | curl -sf -X PATCH -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/json" "$API/pulls/$PR" -d @- >/dev/null
             echo "PR #$PR aggiornata."
           else
             jq -n --arg body "$BODY" --arg head "$BRANCH" \
