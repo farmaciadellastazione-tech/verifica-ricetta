@@ -496,7 +496,7 @@
           </select>
         </div>
         <div class="field-row">
-          <div class="field-label">Nome paziente (controllo visivo)</div>
+          <div class="field-label" id="paziente-label">Nome paziente (controllo visivo)</div>
           <select id="f-paziente">
             <option value="">-- seleziona --</option>
             <option value="presente">Presente sulla ricetta</option>
@@ -504,7 +504,7 @@
             <option value="illeggibile">Illeggibile</option>
           </select>
         </div>
-        <div class="field-row">
+        <div class="field-row" id="cf-row">
           <div class="field-label">Codice fiscale paziente (controllo visivo)</div>
           <select id="f-cf">
             <option value="">-- seleziona --</option>
@@ -516,6 +516,14 @@
         <div class="field-row" id="nre-row" style="display:none;">
           <div class="field-label">NRE (SSN, 15 cifre)</div>
           <input type="text" id="f-nre" placeholder="123456789012345" maxlength="15" style="font-family:monospace;" />
+        </div>
+        <div class="field-row" id="rev-row" style="display:none;">
+          <div class="field-label">Numero ricetta veterinaria (REV)</div>
+          <input type="text" id="f-rev" placeholder="numero sul promemoria" autocomplete="off" style="font-family:monospace;" />
+        </div>
+        <div class="field-row" id="animale-row" style="display:none;">
+          <div class="field-label">Animale (specie)</div>
+          <input type="text" id="f-animale" placeholder="es. cane, gatto, bovino" autocomplete="off" />
         </div>
         <div class="field-row" id="ricettario-row" style="display:none;">
           <div class="field-label">N° ricettario (stupefacenti)</div>
@@ -568,12 +576,13 @@
 <script src="controlli-ricetta.js"></script>
 <script src="regole-core.js"></script>
 <script src="regole-prescrizione.js"></script>
+<script src="veterinari-core.js"></script>
 <script>
 
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 207;
+const APP_BUILD = 210;
 const APP_BUILD_DATE = '02/01/2027';
 
 let tipoSelezionato = 'bianca';
@@ -734,10 +743,14 @@ document.querySelectorAll('.tipo-tabs .tipo-tab').forEach(tab => {
     document.querySelectorAll('.tipo-tabs .tipo-tab').forEach(t => t.classList.remove('active'));
     tab.classList.add('active');
     tipoSelezionato = tab.dataset.tipo;
-    document.getElementById('nre-row').style.display = tipoSelezionato === 'ssn' ? '' : 'none';
-    document.getElementById('ricettario-row').style.display = tipoSelezionato === 'stupefacenti' ? '' : 'none';
+    ['nre-row', 'ricettario-row', 'rev-row', 'animale-row', 'cf-row'].forEach(id => {
+      document.getElementById(id).style.display = visibilitaCondizionale(id);
+    });
+    document.getElementById('paziente-label').textContent = `Nome ${tipoSelezionato === 'veterinaria' ? 'proprietario' : 'paziente'} (controllo visivo)`;
     aggiornaCampiPost();
     aggiornaScadenza();
+    // Prontuario veterinario: si carica solo quando serve, poi si ricalcola la scadenza
+    if (tipoSelezionato === 'veterinaria') caricaVeterinari().then(aggiornaScadenza);
   });
 });
 
@@ -753,9 +766,8 @@ document.querySelectorAll('.stato-tabs .tipo-tab').forEach(tab => {
 });
 
 function aggiornaCampiPost() {
-  const isPost = statoRicetta === 'gia-spedita';
-  document.getElementById('timbro-sped-row').style.display = isPost ? '' : 'none';
-  document.getElementById('prezzo-sped-row').style.display = (isPost && tipoSelezionato !== 'ssn') ? '' : 'none';
+  document.getElementById('timbro-sped-row').style.display = visibilitaCondizionale('timbro-sped-row');
+  document.getElementById('prezzo-sped-row').style.display = visibilitaCondizionale('prezzo-sped-row');
 }
 aggiornaCampiPost();
 
@@ -775,15 +787,20 @@ function aggiornaScadenza() {
   const hint = document.getElementById('scadenza-hint');
   if (!dataInp.value) { hint.innerHTML = ''; return; }
 
+  const vet = tipoSelezionato === 'veterinaria';
   if (!scadInp.dataset.userEdited) {
-    scadInp.value = calcolaScadenza(dataInp.value);
+    // Veterinaria: dipende dal farmaco (veterinari-core.js), nessun valore fisso di 30 giorni
+    scadInp.value = vet ? vetScadenzaFarmaco(dataInp.value, document.getElementById('f-farmaco').value, globalThis.VET_DB)
+      : calcolaScadenza(dataInp.value);
   }
-  if (!scadInp.value) { hint.innerHTML = ''; return; }
+  if (!scadInp.value) { hint.innerHTML = vet ? 'Antimicrobici 5 giorni, altri 30 giorni, ripetibili 6 mesi' : ''; return; }
 
   const oggi = new Date(); oggi.setHours(0, 0, 0, 0);
   const scad = new Date(scadInp.value + 'T00:00:00');
   const diff = Math.ceil((scad - oggi) / 86400000);
-  if (diff < 0) {
+  if (vet && diff === -1 && !scadInp.dataset.userEdited) {
+    hint.innerHTML = '<span style="color:var(--amber-600);font-weight:600;">⚠ Scaduta ieri contando il giorno di emissione: verifica su Vetinfo</span>';
+  } else if (diff < 0) {
     hint.innerHTML = `<span style="color:var(--red-600);font-weight:600;">⛔ Scaduta da ${-diff} ${plurale(-diff, 'giorno', 'giorni')} — non erogabile</span>`;
   } else if (diff === 0) {
     hint.innerHTML = `<span style="color:var(--amber-600);font-weight:600;">⏰ Scade oggi — ultimo giorno utile</span>`;
@@ -795,6 +812,7 @@ function aggiornaScadenza() {
 }
 
 document.getElementById('f-data').addEventListener('change', aggiornaScadenza);
+document.getElementById('f-farmaco').addEventListener('input', () => { if (tipoSelezionato === 'veterinaria') aggiornaScadenza(); });
 document.getElementById('f-scadenza').addEventListener('input', e => {
   e.target.dataset.userEdited = '1';
   aggiornaScadenza();
@@ -1437,14 +1455,16 @@ VALIDITA': 30 giorni dalla data, sempre. Ricetta TRATTENUTA dalla farmacia.
 
 FARMACI COMUNI Tabella I-III stupefacenti (RMR ricalco):
 Oxycontin/oxicodone, Depalgos/oxicodone+paracetamolo, Targin/oxicodone+naloxone, Durogesic/fentanyl, Fentanyl fiale, Jurnista/idromorfone, Contramal/tramadolo (alcune forme), MS Contin/morfina, Oramorph, Sevredol, Palexia/tapentadolo, Subutex/buprenorfina, Metadone, Ritalin/metilfenidato, Concerta, Medikinet, Roipnol/flunitrazepam, Cannabis terapeutica.`,
-    veterinaria: `Requisiti ricetta veterinaria (D.Lgs. 193/2006, Reg. UE 2019/6):
-1. Data e firma veterinario
-2. Dati animale (specie, identificativo)
-3. Dati proprietario
-4. Farmaco: denominazione, dosaggio, via somministrazione, durata
-5. Numero AIC o indicazione uso in deroga
-6. Tempo di attesa (animali da reddito)
-7. Timbro e n. Ordine veterinario`
+    veterinaria: `Requisiti ricetta veterinaria (D.Lgs. 218/2023, Reg. UE 2019/6 art. 105 par. 5):
+1. Animale o gruppo di animali (specie, identificativo)
+2. Proprietario o detentore
+3. Data di emissione
+4. Veterinario: nome, recapiti, n. di iscrizione all'Ordine se previsto; firma autografa o identificazione elettronica
+5. Medicinale e sostanze attive, forma farmaceutica e dosaggio
+6. Quantita' prescritta (numero di confezioni) e posologia
+7. Tempo di attesa per gli animali da produzione di alimenti, anche se zero
+8. Avvertenze per l'uso corretto, se necessarie
+9. Dichiarazione di uso in deroga (artt. 112-114) o di profilassi/metafilassi, se e' il caso`
   };
   return r[tipoSelezionato] || r.ssn;
 }
@@ -1463,6 +1483,9 @@ function buildPrompt() {
   const visivaLabel = v => v === 'presente' ? 'PRESENTE sulla ricetta' : v === 'assente' ? 'ASSENTE' : v === 'illeggibile' ? 'ILLEGGIBILE' : '';
   const nre = document.getElementById('f-nre').value;
   const ricettario = document.getElementById('f-ricettario').value;
+  const isVet = tipoSelezionato === 'veterinaria';
+  const rev = document.getElementById('f-rev').value.trim();
+  const animale = document.getElementById('f-animale').value.trim();
   const note = document.getElementById('f-note').value;
   const oss = document.getElementById('f-osservazioni').value;
   const timbroSped = document.getElementById('f-timbro-sped').value;
@@ -1487,19 +1510,21 @@ function buildPrompt() {
     (medico ? `- Medico prescrittore: ${medico}\n` : '') +
     (farmaco ? `- Farmaco: ${farmaco}\n` : '') +
     (data ? `- Data prescrizione: ${data}\n` : '') +
-    (scad ? `- Scadenza: ${scad}\n` : '') +
+    (scad && !isVet ? `- Scadenza: ${scad}\n` : '') +
     (posologia ? `- Posologia: ${posologia}\n` : '') +
     (firma ? `- Firma medico: ${firma}\n` : '') +
     (timbro ? `- Timbro: ${timbro}\n` : '') +
-    (paziente ? `- Nome paziente (conferma visiva farmacista): ${visivaLabel(paziente)}\n` : '') +
-    (cf ? `- CF paziente (conferma visiva farmacista): ${visivaLabel(cf)}\n` : '') +
+    (paziente ? `- Nome ${isVet ? 'proprietario' : 'paziente'} (conferma visiva farmacista): ${visivaLabel(paziente)}\n` : '') +
+    (cf && !isVet ? `- CF paziente (conferma visiva farmacista): ${visivaLabel(cf)}\n` : '') +
+    (isVet && rev ? `- Numero REV: ${rev}\n` : '') +
+    (isVet && animale ? `- Animale: ${animale}\n` : '') +
     (nre && tipoSelezionato==='ssn' ? `- NRE: ${nre}\n` : '') +
     (ricettario && tipoSelezionato==='stupefacenti' ? `- N° ricettario: ${ricettario}\n` : '') +
     (note ? `- Note: ${note}\n` : '') +
     (oss ? `- Osservazioni: ${oss}\n` : '') +
-    (!isPre && timbroSped ? `- Timbro di spedizione (conferma visiva farmacista): ${timbroSped === 'presente' ? 'PRESENTE sulla ricetta fisica' : 'ASSENTE'}\n` : '') +
-    (!isPre && prezzoSped ? `- Prezzo annotato (conferma visiva farmacista): ${prezzoSped === 'presente' ? 'ANNOTATO sulla ricetta fisica' : 'NON annotato'}\n` : '') +
-    (docRit ? `- Estremi documento ritirante (conferma visiva farmacista): ${docRit === 'presente' ? 'ANNOTATI sulla ricetta fisica (nome/cognome/n. documento)' : 'NON annotati'}\n` : '');
+    (!isPre && timbroSped && !isVet ? `- Timbro di spedizione (conferma visiva farmacista): ${timbroSped === 'presente' ? 'PRESENTE sulla ricetta fisica' : 'ASSENTE'}\n` : '') +
+    (!isPre && prezzoSped && !isVet ? `- Prezzo annotato (conferma visiva farmacista): ${prezzoSped === 'presente' ? 'ANNOTATO sulla ricetta fisica' : 'NON annotato'}\n` : '') +
+    (docRit && !isVet ? `- Estremi documento ritirante (conferma visiva farmacista): ${docRit === 'presente' ? 'ANNOTATI sulla ricetta fisica (nome/cognome/n. documento)' : 'NON annotati'}\n` : '');
 
   // Conferme visive impostate in modalita' correzione (select sotto i campi testuali)
   const confermeVisive = [];
@@ -1567,7 +1592,6 @@ POPOLAMENTO CAMPI:
   * Benzo iniettabili Sez. D su ricetta SSN (raro, classe C): "TRATTENERE in farmacia secondo prassi SSN. Annotare timbro spedizione come per tutte le SSN."
   * ECCEZIONE OSP: se sulla ricetta compaiono lorazepam fiale 4 mg/ml (Tavor fiale, Lorazepam Macure), midazolam fiale (Ipnovel), o altre forme uso ospedaliero esclusivo: NON dispensare. Segnala "errore di prescrivibilita': farmaco riservato all'uso ospedaliero (art. 92 DL 219/06), non erogabile in farmacia aperta al pubblico". Il problema NON e' il documento ma la prescrivibilita' stessa.
   * MODULO A RICALCO (ricetta ministeriale, qualunque sostanza): "RICHIEDERE DOCUMENTO d'identita' del ritirante (obbligatorio) e annotare nome/cognome/n. documento", "TRATTENERE l'originale della ricetta (conservazione 2 anni)", "VERIFICARE posologia obbligatoria". REGISTRO entrata/uscita stupefacenti SOLO se la sostanza e' in TABELLA MEDICINALI SEZ. A, B o C (in farmacia territoriale: Sez. A morfina/fentanil fiale — caso raro — e METILFENIDATO ORALE Ritalin/Medikinet/Concerta e FLUNITRAZEPAM Roipnol, che sono sez. A anche in compresse e VANNO a registro; Sez. B sodio oxibato/GHB (Alcover); Sez. C fenobarbital/Gardenale/Luminale; in pratica le forme orali/transdermiche di morfina/ossicodone/fentanil/tapentadolo/idromorfone sono in Sez. D, non Sez. A). Tutti gli stupefacenti SEZ. D ed E (incluse codeina+paracetamolo Tachidol/Codamol, tramadolo Contramal/Patrol, ossicodone orale Oxycontin/Depalgos/Targin, morfina orale MS Contin/Oramorph, fentanil cerotti/sublinguali Durogesic/Abstral/Effentora, idromorfone Jurnista, tapentadolo orale Palexia, buprenorfina cerotti Transtec) NON vanno registrati. Quando va registrato: entro 48 ore dalla dispensazione (NON 24h).
-  * Veterinaria: "Apporre prezzo, timbrare con data, conservare secondo tipologia (REV: 5 anni per animali da reddito)".
 - "azioni_urgenti": solo se SOSPETTA_FALSA o altri rischi gravi.
 
 VERDETTO in modalita' PRE:
@@ -1611,7 +1635,6 @@ ADEMPIMENTI POST-SPEDIZIONE DA VERIFICARE (applica solo i pertinenti a tipo + cl
 * Bianca/SSN non a ricalco RNR sez. D allegato III-bis PRE-15/6/2009 (codeina/diidrocodeina fino a 100 mg per unita' (Tachidol, Codamol, Co-Efferalgan, Lonarid: tutte le associazioni in commercio), ossicodone orale FINO A 10 mg per unita' (Oxycontin 5 e 10 mg, Depalgos 5 e 10 mg, Targin 5/2,5 e 10/5 mg)): trattenuta IMPLICITA. Verifica timbro dall'immagine (per le prescrizioni bianche: verifica anche prezzo annotato). NIENTE obbligo documento ritirante (composizioni gia' in sez. D prima del 15/6/2009, non rientrano in art. 45 c. 6-bis; O.M. 16/6/2009 (GU 141) come modificata dall'O.M. 8/10/2009 (GU 246), c. 1-bis).
 * Bianca/SSN non a ricalco RNR sez. D allegato III-bis POST-15/6/2009 (tramadolo (Contramal, Altadol, Patrol e generici), tapentadolo (Palexia), remimazolam; morfina orale (MS Contin, Oramorph, Twice), fentanil non parenterale (Durogesic, Matrifen, Abstral, Effentora, Instanyl, Pecfent e cerotti generici), idromorfone (Jurnista), idrocodone, ossimorfone, buprenorfina transdermica (Transtec, Triquisic); ossicodone orale OLTRE 10 mg per unita' (Oxycontin 20/40/80 mg, Depalgos 20 mg, Targin 20/10 e 40/20 mg); codeina o diidrocodeina OLTRE 100 mg per unita'): trattenuta IMPLICITA. Verifica dall'immagine: estremi documento d'identita' del ritirante annotati sulla ricetta (nome/cognome/n. documento). Se sull'immagine NON sono visibili -> errore. NOTA: requisito SOLO su bianca privata; su SSN il documento non e' richiesto. ECCEZIONE: su promemoria dematerializzato (NRBE) gli estremi si registrano sul Sistema TS tramite gestionale e NON compaiono sull'immagine: NON e' errore; al massimo "attenzione" con nota "verificare la registrazione del ritirante sul Sistema TS".
 * MODULO A RICALCO (ricetta ministeriale, qualunque sostanza): trattenuta IMPLICITA originale. Verifica dall'immagine: estremi documento d'identita' del ritirante annotati sulla ricetta (nome/cognome/n. documento) - obbligatorio SEMPRE su ricalco indipendentemente dalla sostanza, posologia obbligatoria. REGISTRAZIONE entrata/uscita stupefacenti: SOLO se la sostanza e' in SEZ. A (forme parenterali delle sostanze dell'allegato III-bis: morfina/fentanil fiale e tramadolo fiale Contramal — raro — e METILFENIDATO orale Ritalin/Medikinet/Concerta e flunitrazepam Roipnol, sez. A anche in compresse) o in SEZ. B (sodio oxibato/GHB Alcover) o in SEZ. C (fenobarbital/Gardenale/Luminale). Se la sostanza e' in SEZ. D (Oxycontin, Depalgos, Targin, MS Contin, Oramorph, Durogesic, Jurnista, Palexia, Transtec, Tachidol, Codamol, Contramal, Patrol, ecc.) o SEZ. E NON serve registrazione. Quando dovuta: "attenzione" + conferma farmacista (entro 48h dalla dispensazione, non 24h).
-* Veterinaria: prezzo + timbro spedizione sull'immagine, conservazione secondo tipologia.
 
 VERDETTO in modalita' POST (linguaggio DIAGNOSTICO, mai prescrittivo):
 - "VALIDA": spedizione conforme, tutti gli adempimenti verificabili sono ok.
@@ -1724,6 +1747,8 @@ REGOLE VERDETTO TRASVERSALI:
 
 Includi 7-12 controlli specifici.`;
 
+  // Veterinaria: istruzioni proprie, le regole dei farmaci umani non valgono
+  if (isVet) return { fisso: promptVeterinario({ isPre, requisiti: getRequisiti() }), variabile };
   return { fisso, variabile };
 }
 
@@ -1810,6 +1835,10 @@ async function analizza() {
     }
     const data = await res.json();
     if (mia !== analisiCorrente) return; // analisi abbandonata: niente risultati sopra il menu
+    if (tipoSelezionato === 'veterinaria') {
+      await caricaVeterinari(); // serve ai controlli del sistema
+      if (mia !== analisiCorrente) return;
+    }
     // Durata dall'invio alla risposta (compresi eventuali tentativi di fallback)
     ultimiTempi = descriviTempi(performance.now() - t0, modelloUsato, data.usageMetadata);
     console.info(`[Verifica] ${ultimiTempi}`);
@@ -1904,9 +1933,21 @@ function mostraRisultati(r) {
   // Farmaci con regole proprie (Paxlovid, Rybelsus): le sole informazioni non
   // abbassano il verdetto e non servono a "Correggi e riverifica".
   const farmaciSistema = controlliFarmaci(r, { tipo: tipoSelezionato, stato: statoRicetta, data: document.getElementById('f-data').value || r.data_prescrizione, farmaciModulo: [document.getElementById('f-farmaco').value, ...(Array.isArray(r.farmaci) ? r.farmaci : [])], oggi: new Date() });
+  if (tipoSelezionato === 'veterinaria') {
+    const ric = { ...(r.ricetta || {}) };
+    const animale = document.getElementById('f-animale').value.trim();
+    if (animale) ric.specie = animale; // il dato scritto dal farmacista prevale
+    if (document.getElementById('f-rev').value.trim() && !['cartacea', 'ricalco', 'estera'].includes(ric.formato)) ric.formato = 'rev';
+    farmaciSistema.push(...controlliVeterinari({ righe: r.righe, ricetta: ric, verdetto: r.verdetto }, {
+      db: globalThis.VET_DB, stato: statoRicetta, data: document.getElementById('f-data').value || r.data_prescrizione,
+      farmacoScritto: document.getElementById('f-farmaco').value,
+      farmaciModulo: [document.getElementById('f-farmaco').value || (Array.isArray(r.farmaci) ? r.farmaci : [])].flat(),
+    }));
+  }
   const ctrlSistema = [...controlliRicetta(r, { tipo: tipoSelezionato }), ...farmaciSistema.filter(c => c.stato !== 'info')];
   const infoSistema = farmaciSistema.filter(c => c.stato === 'info');
   if (r.verdetto === 'VALIDA' && ctrlSistema.length) r = { ...r, verdetto: 'ATTENZIONE' };
+  if (r.verdetto === 'NON_NECESSARIA' && tipoSelezionato === 'veterinaria' && ctrlSistema.length) r = { ...r, verdetto: 'ATTENZIONE' };
   // Errori bloccanti del sistema (es. Paxlovid su cartacea o scaduto): ricetta non valida.
   if (ctrlSistema.some(c => c.bloccante) && r.verdetto !== 'SOSPETTA_FALSA') r = { ...r, verdetto: 'NON_VALIDA', punteggio: Math.min(Number(r.punteggio) || 0, 40) };
   // "Correggi e riverifica" e il riepilogo leggono ultimoRisultato: anche i controlli del sistema.
@@ -2050,6 +2091,14 @@ function mostraRisultati(r) {
 // da mostrare in modalita' correzione. Una entry puo' avere piu' id.
 function campiDaControllo(nomeControllo) {
   const n = (nomeControllo || '').toLowerCase();
+  if (typeof tipoSelezionato !== 'undefined' && tipoSelezionato === 'veterinaria') {
+    if (/^validit/.test(n))                                   return ['f-data'];
+    if (/^(stupefacente|riservato|regime|prontuario|formato|ricetta necessaria)/.test(n)) return [];
+    if (/specie|animal/.test(n))                              return ['f-animale'];
+    if (/proprietar/.test(n))                                 return ['f-paziente'];
+    if (/veterinario/.test(n) && !/firma|timbro/.test(n))     return ['f-medico'];
+    if (/\brev\b|numero ricetta/.test(n))                     return ['f-rev'];
+  }
   if (/timbro.*spediz|spediz.*timbro|timbro di sped/.test(n)) return ['timbro-sped-row'];
   if (/prezzo/.test(n))                                       return ['prezzo-sped-row'];
   if (/firma/.test(n))                                        return ['f-firma'];
@@ -2072,8 +2121,10 @@ function campiDaControllo(nomeControllo) {
 function visibilitaCondizionale(id) {
   if (id === 'nre-row')         return tipoSelezionato === 'ssn' ? '' : 'none';
   if (id === 'ricettario-row')  return tipoSelezionato === 'stupefacenti' ? '' : 'none';
-  if (id === 'timbro-sped-row') return statoRicetta === 'gia-spedita' ? '' : 'none';
-  if (id === 'prezzo-sped-row') return (statoRicetta === 'gia-spedita' && tipoSelezionato !== 'ssn') ? '' : 'none';
+  if (id === 'rev-row' || id === 'animale-row') return tipoSelezionato === 'veterinaria' ? '' : 'none';
+  if (id === 'cf-row')          return tipoSelezionato === 'veterinaria' ? 'none' : '';
+  if (id === 'timbro-sped-row') return (statoRicetta === 'gia-spedita' && tipoSelezionato !== 'veterinaria') ? '' : 'none';
+  if (id === 'prezzo-sped-row') return (statoRicetta === 'gia-spedita' && !['ssn', 'veterinaria'].includes(tipoSelezionato)) ? '' : 'none';
   return '';
 }
 
@@ -2192,6 +2243,7 @@ const CONFERMA_VISIVA_LABEL = {
 function attivaConfermaVisivaSe(idsDaMostrare) {
   Object.keys(CONFERMA_VISIVA_LABEL).forEach(id => {
     if (!idsDaMostrare.has(id)) return;
+    if (id === 'f-data' && tipoSelezionato === 'veterinaria') return; // la data serve al calcolo: si riscrive
     const input = document.getElementById(id);
     if (!input) return;
     input.dataset.confermaVisivaAttiva = '1';
@@ -2362,7 +2414,7 @@ function nuovaVerifica() {
   document.getElementById('form-section').style.display = 'block';
   mostraTuttiCampi(true); // ripristina eventuale modalita' correzione precedente
   ultimoRisultato = null;
-  ['f-medico','f-farmaco','f-data','f-scadenza','f-nre','f-ricettario','f-note','f-osservazioni'].forEach(id => {
+  ['f-medico','f-farmaco','f-data','f-scadenza','f-nre','f-ricettario','f-rev','f-animale','f-note','f-osservazioni'].forEach(id => {
     const el = document.getElementById(id); if (el) el.value = '';
   });
   ['f-posologia','f-firma','f-timbro','f-timbro-sped','f-prezzo-sped','f-doc-ritirante','f-paziente','f-cf'].forEach(id => { const el=document.getElementById(id); if(el) el.selectedIndex=0; });
