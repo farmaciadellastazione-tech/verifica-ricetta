@@ -573,7 +573,7 @@
 // ─── Versioning: bumpare ad ogni commit ───────────────────────────────
 // Counter incrementale + data di build, mostrato in footer per identificare
 // visivamente la versione caricata dopo un refresh / aggiornamento PWA.
-const APP_BUILD = 206;
+const APP_BUILD = 207;
 const APP_BUILD_DATE = '02/01/2027';
 
 let tipoSelezionato = 'bianca';
@@ -874,6 +874,7 @@ async function handleFotoSelezionata(file) {
   }
   images.push(img);
   renderImgThumbs();
+  if (images.length >= MAX_IMAGES) fermaScanner(`Scanner fermato: raggiunto il massimo di ${MAX_IMAGES} foto.`);
 }
 
 function renderImgThumbs() {
@@ -936,7 +937,8 @@ function rimuoviImg(e) {
 // ─── SCANNER (solo PC) ────────────────────────────────────────────────
 // Lettura della cartella in scanner-cartella.js. Le scansioni caricate si
 // cancellano dalla cartella (dati sanitari, scelta del titolare 01/01/2027).
-let scanSessione = null; // { dir, stato, ultima, tentativi, avviso, libera } mentre si e' in ascolto
+let scanSessione = null; // { dir, stato, ultima, tentativi, avviso, libera, attesa, caricando } mentre si e' in ascolto
+                         // attesa = ora di "Scansiona ora" finche' la pagina non arriva (0 = nessuna)
 let scanAvvio = 0;       // numero dell'ultimo avvio: fermaScanner annulla anche quelli in attesa del permesso
 
 function analisiInCorso() {
@@ -960,6 +962,9 @@ function aggiornaBtnScanner() {
   const attivo = !!scanSessione;
   document.getElementById('btn-scanner').classList.toggle('attivo', attivo);
   document.getElementById('scanner-avvia').style.display = attivo ? '' : 'none';
+  const inCorso = attivo && !!scanSessione.attesa;
+  document.getElementById('scanner-avvia').disabled = inCorso;
+  document.getElementById('scanner-avvia').textContent = inCorso ? '⏳ Scansione in corso...' : '▶ Scansiona ora';
   document.getElementById('btn-scanner-label').textContent = attivo ? '⏹ Ferma lo scanner' : '🖨️ Da scanner';
   document.getElementById('btn-scanner-sub').textContent = attivo ? 'In attesa delle scansioni...' : 'Carica le scansioni appena arrivano sul PC';
 }
@@ -980,10 +985,10 @@ function fermaScanner(testo) {
 // Dove non e' registrato non succede nulla e si scansiona dal programma dello scanner.
 function avviaScansione() {
   if (!scanSessione || !scanSessione.stato) return;
-  const b = document.getElementById('scanner-avvia');
-  b.disabled = true; // un doppio clic non deve avviare due scansioni
-  b.textContent = '⏳ Avvio dello scanner...';
-  setTimeout(() => { b.disabled = false; b.textContent = '▶ Scansiona ora'; }, 8000);
+  if (images.length >= MAX_IMAGES) return;
+  scanSessione.ultima = scanSessione.attesa = Date.now();
+  aggiornaBtnScanner();
+  document.getElementById('scanner-avvia').disabled = true; // un doppio clic non deve avviare due scansioni
   location.href = 'scansiona-ricetta:avvia';
 }
 
@@ -994,7 +999,7 @@ async function premutoScanner() {
   try { dir = await scanCartellaSalvata(); } catch (e) { console.warn('[Verifica] cartella scanner non leggibile:', e); }
   if (mio !== scanAvvio) return;
   if (!dir) {
-    mostraStatoScanner('Scegli la cartella del PC in cui lo scanner salva i file. Usa una cartella dedicata solo alle ricette, una per ogni PC e non dentro OneDrive (le copie resterebbero online): ogni scansione caricata viene poi cancellata definitivamente dalla cartella.', '📁 Scegli cartella');
+    mostraStatoScanner('Scegli la cartella del PC in cui lo scanner salva i file. Usa una cartella dedicata solo alle ricette, una per ogni PC e non dentro OneDrive (le copie resterebbero online): ogni scansione caricata viene poi cancellata definitivamente dalla cartella. Se il PC è configurato per "Scansiona ora", la cartella è "ScansioniRicette".', '📁 Scegli cartella');
     return;
   }
   try {
@@ -1031,7 +1036,7 @@ async function avviaScanner(dir) {
   if (images.length >= MAX_IMAGES || analisiInCorso()) return;
   // La sessione si apre prima di leggere la cartella: se intanto si torna al
   // menu, fermaScanner la chiude e l'ascolto non parte.
-  const s = scanSessione = { dir, stato: null, ultima: Date.now(), tentativi: new Map(), avviso: '', libera: null };
+  const s = scanSessione = { dir, stato: null, ultima: Date.now(), tentativi: new Map(), avviso: '', libera: null, attesa: 0, caricando: false };
   aggiornaBtnScanner();
   const libera = await scanPrenota();
   if (s !== scanSessione) { if (libera) libera(); return; }
@@ -1051,7 +1056,7 @@ async function avviaScanner(dir) {
   }
   if (s !== scanSessione) return;
   const p = s.stato.precedenti;
-  mostraStatoScanner(`Pronto: metti la ricetta sul vetro e premi "Scansiona ora" (cartella "${dir.name}").` +
+  mostraStatoScanner(`Pronto: metti la ricetta sul vetro e premi "Scansiona ora", oppure usa il programma dello scanner (cartella "${dir.name}").` +
     (p ? ` ⚠ Nella cartella ${plurale(p, "c'è già 1 file, che non carico", `ci sono già ${p} file, che non carico`)}: se non ${plurale(p, 'serve, cancellalo', 'servono, cancellali')}.` : ''), '📁 Cambia cartella');
   cicloScanner(s);
 }
@@ -1076,6 +1081,11 @@ async function cicloScanner(s) {
       mostraStatoScanner('⚠ La cartella dello scanner non è più raggiungibile. Premi di nuovo "Da scanner".', '📁 Cambia cartella');
       return;
     }
+    if (s.attesa && Date.now() - s.attesa > SCAN_ATTESA_HP_MS) {
+      s.attesa = 0;
+      aggiornaBtnScanner();
+      mostraStatoScanner('⚠ Dalla scansione non è arrivato nulla. Controlla che la HP sia accesa, che la cartella scelta sia "ScansioniRicette" e che questo PC sia configurato per "Scansiona ora". In alternativa usa il programma dello scanner.', '📁 Cambia cartella');
+    }
     if (Date.now() - s.ultima > SCAN_ATTESA_MAX_MS) {
       fermaScanner('Scanner fermato: nessuna scansione negli ultimi 5 minuti. Premi "Da scanner" per ripartire.');
       return;
@@ -1085,14 +1095,15 @@ async function cicloScanner(s) {
 }
 
 async function caricaScansione(s, p) {
+  const chiave = `${p.nome}|${p.file.size}|${p.file.lastModified}`;
   let img;
   try {
     if (!await scanCompleto(p.file)) throw new Error('scansione incompleta');
     img = await ridimensionaImmagine(p.file);
   } catch (e) {
     // File non ancora completo o danneggiato: si riprova, poi si lascia dov'e'
-    const n = (s.tentativi.get(p.nome) || 0) + 1;
-    s.tentativi.set(p.nome, n);
+    const n = (s.tentativi.get(chiave) || 0) + 1;
+    s.tentativi.set(chiave, n);
     if (n >= 15 && s === scanSessione) { // circa 15 secondi
       scanSegnaNoto(s.stato, p.nome);
       s.avviso = '⚠ Una scansione non è leggibile e resta nella cartella: ripetila.';
@@ -1104,13 +1115,17 @@ async function caricaScansione(s, p) {
   // la pagina non si aggiunge e il file non si tocca.
   if (s !== scanSessione) return;
   if (images.length >= MAX_IMAGES) { fermaScanner(`Raggiunto il massimo di ${MAX_IMAGES} foto: l'ultima scansione resta nella cartella.`); return; }
+  s.caricando = true; // fino alla cancellazione la pagina puo' ancora essere tolta: niente analisi
   images.push(img);
   scanSegnaNoto(s.stato, p.nome);
-  s.tentativi.delete(p.nome);
+  s.attesa = 0;
   s.ultima = Date.now();
   renderImgThumbs();
+  if (s === scanSessione) aggiornaBtnScanner();
   const cancellata = await scanCancella(s.dir, p.nome, p.file, s.stato);
-  if (!cancellata && !await scanPresente(s.dir, p.nome)) {
+  const sparita = !cancellata && !await scanPresente(s.dir, p.nome);
+  s.caricando = false;
+  if (sparita) {
     // L'ha gia' presa un'altra postazione sulla stessa cartella: potrebbe essere
     // la ricetta di un altro paziente, qui non deve restare.
     const i = images.indexOf(img);
@@ -1119,9 +1134,10 @@ async function caricaScansione(s, p) {
     mostraStatoScanner(s.avviso, '');
     return;
   }
-  if (!cancellata) s.avviso = '⚠ Non sono riuscito a cancellare una scansione dalla cartella: controlla la pagina caricata ed elimina il file a mano.';
+  const riscritta = !cancellata && !s.stato.noti.has(p.nome); // file nuovo con lo stesso nome: si carica al prossimo giro
+  if (!cancellata && !riscritta) s.avviso = '⚠ Non sono riuscito a cancellare una scansione dalla cartella: controlla la pagina caricata ed elimina il file a mano.';
   if (s !== scanSessione) { // fermato durante la cancellazione: l'avviso va mostrato lo stesso
-    if (!cancellata) mostraStatoScanner(s.avviso, '');
+    if (!cancellata && !riscritta) mostraStatoScanner(s.avviso, '');
     return;
   }
   if (images.length >= MAX_IMAGES) fermaScanner(`Scansione caricata: raggiunto il massimo di ${MAX_IMAGES} foto.`);
@@ -1719,10 +1735,16 @@ async function analizza() {
   // Una pagina appena arrivata e non ancora caricata: senza, si leggerebbe solo il fronte
   const ascolto = scanSessione;
   if (ascolto && ascolto.stato) {
+    if (ascolto.attesa || ascolto.caricando) { mostraStatoScanner('⏳ La scansione è ancora in corso: aspetta che la pagina compaia, poi premi di nuovo "Leggi ricetta". Per leggere solo le pagine già caricate premi prima "Ferma lo scanner".', ''); return; }
     let inArrivo = false;
-    try { inArrivo = await scanInArrivo(ascolto.dir, ascolto.stato); } catch (e) { console.warn('[Verifica] cartella scanner:', e); }
-    if (ascolto !== scanSessione) return; // fermato intanto (menu, secondo clic)
-    if (inArrivo) { mostraStatoScanner('⏳ Sta arrivando un\'altra pagina: aspetta che compaia, poi premi di nuovo "Leggi ricetta".', ''); return; }
+    try {
+      inArrivo = await scanInArrivo(ascolto.dir, ascolto.stato);
+    } catch (e) {
+      mostraStatoScanner('⚠ Non riesco a leggere la cartella dello scanner: controlla di avere tutte le pagine, poi premi "Ferma lo scanner" e di nuovo "Leggi ricetta".', '');
+      return;
+    }
+    if (ascolto !== scanSessione || ascolto.caricando) return; // fermato intanto (menu, secondo clic)
+    if (inArrivo) { mostraStatoScanner('⏳ Sta arrivando un\'altra pagina: aspetta che compaia, poi premi di nuovo "Leggi ricetta". Per leggere solo le pagine già caricate premi prima "Ferma lo scanner".', ''); return; }
   }
   fermaScanner(); // da qui le pagine sono quelle: una scansione successiva e' un'altra ricetta
 

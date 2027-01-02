@@ -13,6 +13,7 @@
 // La cartella si passa come parametro: test in tests/scanner-cartella.test.js.
 
 const SCAN_INTERVALLO_MS = 1000;
+const SCAN_ATTESA_HP_MS = 60 * 1000; // dopo "Scansiona ora": poi si avvisa che non e' arrivato nulla
 const SCAN_ATTESA_MAX_MS = 5 * 60 * 1000; // senza nuove pagine l'ascolto si ferma
 
 function scanDisponibile(w) {
@@ -100,7 +101,10 @@ async function scanCancella(dir, nome, letto, stato) {
   try {
     if (letto) {
       const ora = await (await dir.getFileHandle(nome)).getFile();
-      if (ora.size !== letto.size || ora.lastModified !== letto.lastModified) return false;
+      if (ora.size !== letto.size || ora.lastModified !== letto.lastModified) {
+        if (stato) stato.noti.delete(nome); // riscritto intanto: e' un'altra pagina, va riletta
+        return false;
+      }
     }
     await dir.removeEntry(nome);
     if (stato) stato.noti.delete(nome);
@@ -144,6 +148,6 @@ function scanSalvaCartella(dir) { return _scanDb('readwrite', s => s.put(dir, 'd
 
 // ── Export per browser + Node ────────────────────────────────────────────
 
-const _scanExports = { SCAN_INTERVALLO_MS, SCAN_ATTESA_MAX_MS, scanDisponibile, scanTipoFile, scanInizia, scanControlla, scanSegnaNoto, scanCompleto, scanInArrivo, scanCancella, scanPresente, scanPrenota, scanCartellaSalvata, scanSalvaCartella };
+const _scanExports = { SCAN_INTERVALLO_MS, SCAN_ATTESA_HP_MS, SCAN_ATTESA_MAX_MS, scanDisponibile, scanTipoFile, scanInizia, scanControlla, scanSegnaNoto, scanCompleto, scanInArrivo, scanCancella, scanPresente, scanPrenota, scanCartellaSalvata, scanSalvaCartella };
 Object.assign(globalThis, _scanExports);
 if (typeof module !== 'undefined' && module.exports) module.exports = _scanExports;
