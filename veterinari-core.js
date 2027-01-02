@@ -22,7 +22,7 @@ function _vetNorm(s) {
 
 // Per la ricerca: "50mg" e "50 mg" sono la stessa cosa.
 function _vetParole(s) {
-  return _vetNorm(s).replace(/(\d)([A-Z])/g, '$1 $2').replace(/([A-Z])(\d)/g, '$1 $2');
+  return _vetNorm(s).replace(/(\d)(MCG|MG|ML|KG|G|UI)\b/g, '$1 $2');
 }
 // Prima parola del nome; se e' di una o due lettere unisce le successive ("K-FLOX", "P.G. 600").
 function _vetPrimo(s) {
@@ -122,7 +122,7 @@ function _vetAnti(p) {
 // Sostanza della Tabella dei medicinali (DPR 309/90): alcuni veterinari non
 // riportano la sezione nei dati del Ministero (Phenocoat, Butorvet, Tramcoat).
 function vetSostanzaStupefacente(s) {
-  return /FENOBARB|BARBITAL|BUTORFANOL|TRAMADOL|TAPENTADOL|KETAMIN|TILETAMIN|METADON|MORFIN|FENTAN[IY]L|BUPRENORF|BUPRENORPH|OSSICODON|CODEIN|NANDROLON|AZEPAM|AZOLAM/.test(_vetNorm(s));
+  return /FENOBARB|BARBITAL|BUTORFANOL|TRAMADOL|TAPENTADOL|KETAMIN|TILETAMIN|METADON|(?<!APO)MORFIN|MORFON|FENTAN[IY]L|BUPRENORF|BUPRENORPH|OSSICODON|CODEIN|NANDROLON|AZEPAM|AZOLAM/.test(_vetNorm(s));
 }
 function vetSezioneDubbia(p) {
   return !vetSezione(p) && vetRegime(p) !== 'libero' && vetSostanzaStupefacente(p.principi);
@@ -154,7 +154,7 @@ function vetLimiti(p) {
   if (vetRiservato(p)) return '';
   const frase = String(p.info || '').replace(/\bn\. /g, 'n.').split(/\.(?:\s+|(?=[A-Z]))/).find(x => /medico veterinario/i.test(x));
   if (!frase) return '';
-  const t = frase.trim();
+  const t = frase.trim().replace(/\.+$/, '');
   return t.charAt(0).toUpperCase() + t.slice(1) + '.';
 }
 
@@ -230,17 +230,17 @@ const _VET_SPECIE = [[/\b(CAN[EI]|CAGN\w*)\b/, 'CANI'], [/\bGATT\w*\b/, 'GATTI']
   [/\b(OVIN\w*|PECOR\w*)\b/, 'OVINI'], [/\b(CAPRIN\w*|CAPR[AE])\b/, 'CAPRINI'], [/\b(POLL[OI]|GALLIN\w*)\b/, 'POLLO']];
 
 // Confezioni con durate diverse e nome senza AIC: si decide solo dove sono d'accordo.
-function _vetValiditaVariabile(nome, durate, { data, stato, oggi }) {
+function _vetValiditaVariabile(nome, durate, dubbio, { data, stato, oggi }) {
   const campo = `Validità — ${nome}`;
   const ordine = ['5g', '30g', '6m'].filter(d => durate.includes(d));
   const varia = { campo, stato: 'attenzione', note: 'La durata cambia secondo la confezione (5 giorni, 30 giorni o 6 mesi): verifica su Vetinfo.' };
   if (!ordine.length) return { ...varia, note: 'Regime non indicato dal Ministero: verifica su Vetinfo.' };
-  if (stato === 'gia-spedita') return { ...varia, stato: 'info' };
+  if (stato === 'gia-spedita') return vetScadenza(data, ordine[0]) ? { ...varia, stato: 'info' } : _vetControlloValidita(nome, ordine[0], { data, stato, oggi });
   const opz = { data, stato, oggi, certo: !durate.includes('') };
   const lunga = _vetControlloValidita(nome, ordine[ordine.length - 1], opz);
   if (lunga.stato !== 'info') return lunga; // scaduta comunque, data futura o non letta
   const breve = _vetControlloValidita(nome, ordine[0], opz);
-  return breve.stato === 'info' ? { campo, stato: 'info', note: 'Nei termini per tutte le confezioni con questo nome.' } : varia;
+  return breve.stato === 'info' ? { campo, stato: 'info', note: `Nei termini per tutte le confezioni con questo nome.${dubbio ? ' Se Vetinfo lo tratta come antimicrobico vale 5 giorni.' : ''}` } : varia;
 }
 
 // r = risposta di Gemini (righe, ricetta). Le voci 'info' non cambiano l'esito.
@@ -252,7 +252,7 @@ function controlliVeterinari(r, { db, stato, data, oggi, farmaciModulo, farmacoS
 
   // Nome scritto dal farmacista: prevale su quello letto male, se e' un veterinario.
   const scritto = _vetNorm(farmacoScritto);
-  if (scritto && !righe.some(x => _vetNorm(x.farmaco).includes(scritto)) && vetTrovaRiga({ farmaco: farmacoScritto }, db)) {
+  if (scritto && !righe.some(x => _vetPrimo(x.farmaco) === _vetPrimo(farmacoScritto)) && vetTrovaRiga({ farmaco: farmacoScritto }, db)) {
     righe = righe.length <= 1 ? [{ farmaco: farmacoScritto }] : [...righe, { farmaco: farmacoScritto }];
   }
 
@@ -297,7 +297,7 @@ function controlliVeterinari(r, { db, stato, data, oggi, farmaciModulo, farmacoS
       }
       out.push(c);
     } else {
-      out.push(_vetValiditaVariabile(nome, durate, { data, stato, oggi }));
+      out.push(_vetValiditaVariabile(nome, durate, pp.some(p => _vetAnti(p) === 'verificare'), { data, stato, oggi }));
     }
 
     if (sezioni.length > 1 && sezioni.some(Boolean)) {

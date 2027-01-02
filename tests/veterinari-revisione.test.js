@@ -100,3 +100,26 @@ describe('farmaci.html', () => {
     expect(leggi('farmaci.html')).toMatch(/richiestaN\+\+;[^\n]*\n  ricerca = null;/);
   });
 });
+
+describe('seconda revisione', () => {
+  it('nome scritto piu\' dettagliato: resta la riga con il suo AIC', () => {
+    const p = vetCerca('synulox', db).prodotti[0], aic = p.confezioni[0].aic;
+    const c = ctrl([{ farmaco: 'SYNULOX 50MG', aic }], {}, { farmacoScritto: 'Synulox 50 mg compresse' });
+    expect(c.filter(x => /Validità/.test(x.campo))).toHaveLength(1);
+    expect(di(c, /Validità — SYNULOX 50MG/)).toBeTruthy();
+  });
+  it('apomorfina non e\' stupefacente, idromorfone si\'', () => {
+    expect(di(ctrl([{ farmaco: 'Emedog' }]), /Stupefacente/)).toBeUndefined();
+    for (const pa of ['idromorfone', 'morfina solfato']) expect(di(ctrl([{ farmaco: 'Umano', principio_attivo: pa }]), /Stupefacente/), pa).toBeTruthy();
+  });
+  it('durate diverse e antimicrobico dubbio: avviso dei 5 giorni', () => {
+    expect(di(ctrl([{ farmaco: 'Surolan' }], { data: '10/01/2027' }), /Validità/).note).toMatch(/5 giorni/);
+  });
+  it('durate diverse, gia\' spedita, data non letta: attenzione', () => {
+    expect(di(ctrl([{ farmaco: 'Metacam' }], { data: '', stato: 'gia-spedita' }), /Validità/)).toMatchObject({ stato: 'attenzione' });
+  });
+  it('"B12" non viene spezzato', () => { expect(vetCerca('b12', db).totale).toBeLessThan(20); });
+  it('niente doppio punto finale', () => {
+    for (const p of vetCerca('veteglan', db).prodotti) expect(JSON.stringify(vetAdempimenti(p))).not.toMatch(/\.\."/);
+  });
+});
